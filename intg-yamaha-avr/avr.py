@@ -6,11 +6,14 @@ This module implements the Yamaha AVR communication of the Remote Two integratio
 import asyncio
 import logging
 from asyncio import AbstractEventLoop
+from dataclasses import replace
+from decimal import Decimal
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import aiohttp
 from pyamaha import AsyncDevice, NetUSB, System, Tuner, Zone
-from ucapi import media_player
+from ucapi import EntityTypes, media_player, number
 from ucapi.select import States as SelectStates
 from ucapi.sensor import States as SensorStates
 from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, StatelessHTTPDevice
@@ -21,7 +24,8 @@ from ucapi_framework.helpers import (
     SensorAttributes,
 )
 
-from const import SELECTS, SENSORS, SelectConfig, SensorConfig, YamahaConfig
+from const import NUMBER_CONTROLS, SELECTS, SENSORS, NumberConfig, SelectConfig, SensorConfig, YamahaConfig
+from number_entity import YamahaNumber, number_options, numeric_value, validate_value
 
 _LOG = logging.getLogger(__name__)
 
@@ -52,12 +56,18 @@ class YamahaAVR(StatelessHTTPDevice):
 
         # Sensor storage — keyed by sensor identifier.
         # SensorConfig.value is the single source of truth shared with select entities.
-        self.sensors: dict[str, SensorConfig] = {s.identifier: s for s in SENSORS}
+        self.sensors: dict[str, SensorConfig] = {s.identifier: replace(s) for s in SENSORS}
 
         # Select storage — keyed by select identifier (same as sensor identifier).
         # SelectConfig.options is populated at runtime from System.get_features().
         # The current value is read from self.sensors[identifier].value, not stored here.
-        self.selects: dict[str, SelectConfig] = {s.identifier: s for s in SELECTS}
+        self.selects: dict[str, SelectConfig] = {
+            s.identifier: replace(s, options=list(s.options) if s.options else None) for s in SELECTS
+        }
+
+        self.numbers: dict[str, NumberConfig] = {}
+        self._numbers_initialized = False
+        self._number_write_lock = asyncio.Lock()
 
         # Shared device state — single source of truth for all entity types.
         # Entities read from these properties; no per-entity copies are maintained.
@@ -345,8 +355,130 @@ class YamahaAVR(StatelessHTTPDevice):
         if status:
             self._update_sensors_from_status(status)
 
+        self._initialize_numbers(self._features)
+
         # Notify all subscribed entities of the updated state
         self.push_update()
+
+    # ── Numeric audio controls ────────────────────────────────────────────────
+
+    def _initialize_numbers(self, features: dict[str, Any]) -> None:
+        """Discover and register numbers once per device instance after a successful probe.
+
+        Failed or incomplete probes are retried on a later poll. A successful
+        probe with no numeric controls is still complete. Reconnects reuse the
+        definitions until this device instance is recreated.
+        """
+        if self._numbers_initialized or self.driver is None:
+            return
+        if features.get("response_code") != 0:
+            return
+        zone = next((item for item in features.get("zone", []) if item.get("id") == self.zone), None)
+        if zone is None or not isinstance(zone.get("func_list"), list):
+            return
+        self._discover_numbers(features)
+        self._register_numbers()
+        self._numbers_initialized = True
+
+    def _register_numbers(self) -> None:
+        """Publish the discovered definitions after their first successful probe."""
+        if self.driver is None:
+            return
+        for identifier, config in self.numbers.items():
+            entity = self.driver.get_entity_by_id(
+                entity_type=EntityTypes.NUMBER,
+                device_id=self.identifier,
+                sub_device_id=identifier,
+                source="available",
+            )
+            if entity is None:
+                entity = YamahaNumber(self.device_config, self, config)
+                self.driver.add_entity(entity, notify=bool(self.driver.api.client_count))
+            elif entity.options != number_options(config):
+                entity.options = number_options(config)
+                self.driver.update_entity(entity, notify=bool(self.driver.api.client_count))
+
+    def _discover_numbers(self, features: dict[str, Any]) -> None:
+        """Use only supported zone functions with complete, valid range metadata."""
+        zone: dict[str, Any] = next((item for item in features.get("zone", []) if item.get("id") == self.zone), {})
+        ranges = {item.get("id"): item for item in zone.get("range_step", [])}
+        discovered: dict[str, NumberConfig] = {}
+        for control in NUMBER_CONTROLS:
+            if control.range_id not in zone.get("func_list", []) or not callable(getattr(Zone, control.setter, None)):
+                continue
+            bounds = ranges.get(control.range_id)
+            if not bounds:
+                continue
+            try:
+                minimum, maximum, step = (numeric_value(bounds.get(key)) for key in ("min", "max", "step"))
+                if minimum >= maximum or step < 0.000001:
+                    raise ValueError("Invalid receiver range")
+                if (Decimal(str(maximum)) - Decimal(str(minimum))) % Decimal(str(step)):
+                    raise ValueError("Receiver bounds do not align with step")
+            except ValueError:
+                _LOG.warning("[%s] Ignoring invalid range for %s: %s", self.log_id, control.identifier, bounds)
+                continue
+            discovered[control.identifier] = NumberConfig(control, minimum, maximum, step)
+        self.numbers = discovered
+
+    def number_available(self, identifier: str) -> bool:
+        """Number writes are available only while the receiver is powered on."""
+        return identifier in self.numbers and self._state == media_player.States.ON
+
+    def get_number_attributes(self, device_id: str, identifier: str) -> dict[str, Any]:
+        """Read the same receiver value as the existing sensor, without inventing defaults."""
+        available = device_id == self.identifier and self.number_available(identifier)
+        sensor = self.sensors.get(identifier)
+        value = sensor.value if available and sensor else None
+        try:
+            value = numeric_value(value)
+        except ValueError:
+            value = None
+        return {
+            number.Attributes.STATE: number.States.ON if available else number.States.UNAVAILABLE,
+            number.Attributes.VALUE: value,
+        }
+
+    async def set_number_value(self, identifier: str, value: float) -> None:
+        """Write one supported value and publish authoritative readback to all entities."""
+        async with self._number_write_lock:
+            config = self.numbers.get(identifier)
+            if config is None or not self.number_available(identifier):
+                raise ValueError("Numeric control unavailable")
+            value = validate_value(value, config)
+            wire_value = int(value) if value.is_integer() else value
+            async with self._session() as session:
+                avr = AsyncDevice(session, self.address)
+                if identifier in ("bass", "treble"):
+                    # Read both channels immediately before writing: never reset the other channel.
+                    status = await self._number_response(avr, Zone.get_status(self.zone))
+                    tone = status.get("tone_control", {})
+                    other = "treble" if identifier == "bass" else "bass"
+                    other_value = numeric_value(tone.get(other))
+                    other_wire_value = int(other_value) if other_value.is_integer() else other_value
+                    bass, treble = (
+                        (wire_value, other_wire_value) if identifier == "bass" else (other_wire_value, wire_value)
+                    )
+                    # This library requires all arguments; omit an absent optional mode from the URL.
+                    uri = Zone.set_tone_control(self.zone, tone.get("mode") or "", bass, treble)
+                    parts = urlsplit(uri)
+                    uri = urlunsplit(parts._replace(query=urlencode(parse_qsl(parts.query))))
+                else:
+                    uri = getattr(Zone, config.control.setter)(self.zone, wire_value)
+                await self._number_response(avr, uri)
+                status = await self._number_response(avr, Zone.get_status(self.zone))
+            self._update_sensors_from_status(status)
+            self.push_update()
+
+    @staticmethod
+    async def _number_response(avr: AsyncDevice, uri: str) -> dict[str, Any]:
+        """Reject HTTP and Yamaha API failures instead of reporting a successful change."""
+        response = await avr.request(uri)
+        response.raise_for_status()
+        payload = await response.json()
+        if payload.get("response_code") != 0:
+            raise RuntimeError(f"Yamaha request failed: {payload.get('response_code')}")
+        return payload
 
     # ── Command dispatch ──────────────────────────────────────────────────────
 
@@ -667,5 +799,5 @@ class YamahaAVR(StatelessHTTPDevice):
 
         for sensor_id, value in sensor_mappings.items():
             sensor_cfg = self.sensors.get(sensor_id)
-            if sensor_cfg and value is not None:
+            if sensor_cfg and (value is not None or sensor_id in self.numbers):
                 sensor_cfg.value = value

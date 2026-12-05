@@ -5,6 +5,7 @@ from enum import Enum, IntEnum, StrEnum
 from typing import Final
 
 from ucapi.media_player import States as MediaStates
+from ucapi.sensor import DeviceClasses as SensorDeviceClasses
 
 
 @dataclass
@@ -37,6 +38,8 @@ class SensorConfig:
     """Human-readable name for the sensor."""
     unit: str | None = None
     """Unit of measurement (optional)."""
+    device_class: SensorDeviceClasses = SensorDeviceClasses.CUSTOM
+    custom_label: str | None = None
     default: str | int | float = ""
     """Default value when sensor is unavailable."""
     value: str | int | float | bool | None = None
@@ -72,6 +75,36 @@ class SelectConfig:
     """Valid option strings — populated at runtime from System.get_features()."""
     zone_command: str | None = None
     """pyamaha Zone method name used to set this value (e.g. 'set_sound_program')."""
+
+
+@dataclass(frozen=True)
+class NumberControl:
+    """A numeric Yamaha function; limits are supplied by each receiver."""
+
+    identifier: str
+    name: str
+    range_id: str
+    setter: str
+    unit: str | None = None
+
+
+@dataclass(frozen=True)
+class NumberConfig:
+    """A supported numeric control with receiver-advertised bounds."""
+
+    control: NumberControl
+    minimum: float
+    maximum: float
+    step: float
+
+
+NUMBER_CONTROLS: Final[tuple[NumberControl, ...]] = (
+    NumberControl("bass", "Bass", "tone_control", "set_tone_control", "dB"),
+    NumberControl("treble", "Treble", "tone_control", "set_tone_control", "dB"),
+    NumberControl("subwoofer_volume", "Subwoofer", "subwoofer_volume", "set_subwoofer_volume", "dB"),
+    NumberControl("dialogue_level", "Dialogue", "dialogue_level", "set_dialogue_level"),
+    NumberControl("dialogue_lift", "Dialogue lift", "dialogue_lift", "set_dialogue_lift"),
+)
 
 
 class SimpleCommands(str, Enum):
@@ -149,16 +182,16 @@ SENSORS: Final[tuple[SensorConfig, ...]] = (
     SensorConfig(identifier="volume", name="Volume"),
     SensorConfig(identifier="mute", name="Mute"),
     SensorConfig(identifier="sound_program", name="Sound Program"),
-    SensorConfig(identifier="surr_decoder_type", name="Surround Decoder Type"),
+    SensorConfig(identifier="surr_decoder_type", name="Surround Decoder Type", custom_label="Decoder"),
     SensorConfig(identifier="surround_ai", name="Surround AI"),
     SensorConfig(identifier="pure_direct", name="Pure Direct"),
     SensorConfig(identifier="enhancer", name="Enhancer"),
     SensorConfig(identifier="tone_control_mode", name="Tone Control Mode"),
     SensorConfig(identifier="bass", name="Bass", unit="dB"),
     SensorConfig(identifier="treble", name="Treble", unit="dB"),
-    SensorConfig(identifier="dialogue_level", name="Dialogue Level"),
+    SensorConfig(identifier="dialogue_level", name="Dialogue Level", custom_label="Dialogue"),
     SensorConfig(identifier="dialogue_lift", name="Dialogue Lift"),
-    SensorConfig(identifier="subwoofer_volume", name="Subwoofer Volume", unit="dB"),
+    SensorConfig(identifier="subwoofer_volume", name="Subwoofer Volume", unit="dB", custom_label="Subwoofer"),
     SensorConfig(identifier="link_control", name="Link Control"),
     SensorConfig(identifier="link_audio_delay", name="Link Audio Delay"),
     SensorConfig(identifier="contents_display", name="Contents Display"),
@@ -168,7 +201,7 @@ SENSORS: Final[tuple[SensorConfig, ...]] = (
     SensorConfig(identifier="dts_dialogue_control", name="DTS Dialogue Control"),
     SensorConfig(identifier="adaptive_dsp_level", name="Adaptive DSP Level"),
     SensorConfig(identifier="distribution_enable", name="Distribution Enable"),
-    SensorConfig(identifier="sleep", name="Sleep Timer", unit="min"),
+    SensorConfig(identifier="sleep", name="Sleep timer", unit="min", device_class=SensorDeviceClasses.DURATION),
     SensorConfig(identifier="auro_3d_listening_mode", name="Auro-3D Listening Mode"),
     SensorConfig(identifier="auro_matic_preset", name="Auro-Matic Preset"),
     SensorConfig(identifier="auro_matic_strength", name="Auro-Matic Strength"),

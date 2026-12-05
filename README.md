@@ -31,6 +31,30 @@ Supported commands:
 
 
 
+### Audio adjustments and sensors
+
+Number entities provide **Bass**, **Treble**, **Subwoofer**, **Dialogue** (level),
+and **Dialogue lift** adjustments when the receiver advertises the corresponding
+function and valid minimum, maximum, and step values. Limits come from that
+model's main-zone `getFeatures` response; controls with missing or invalid ranges
+are omitted. Controls also appear after a receiver recovers from an offline
+startup. Definitions are initialized once per receiver instance and reused across
+reconnects; restart the integration to rediscover changed capabilities.
+Set a precise value or increment/decrement by the advertised step;
+values outside the range or between steps are rejected.
+
+Bass and treble writes preserve the other channel and current tone-control mode.
+If the AVR uses automatic tone control, switch it to manual on the AVR for those
+settings to take effect. Writes refresh values from the receiver, and existing
+readable sensors remain available. DTS dialogue control remains a sensor because
+the pinned pyamaha library has no setter for it.
+
+The **Sleep timer** sensor is a `duration` in `min`, reporting the AVR's configured
+sleep setting rather than a countdown. Custom sensor labels **Subwoofer**,
+**Dialogue**, and **Decoder** keep activity layouts compact. Link Audio Delay stays
+a select of supported modes. The Volume sensor retains the raw Yamaha value and
+has no dB label.
+
 ### Network
 
 - The Yamaha AVR device must be on the same network subnet as the Remote. 

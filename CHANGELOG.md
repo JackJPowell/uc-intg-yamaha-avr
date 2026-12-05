@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- Model-specific number controls for bass, treble, subwoofer trim, dialogue level, and dialogue lift, using receiver-advertised ranges and steps.
+
+### Changed
+- Report Sleep timer as a duration in minutes and add compact Subwoofer, Dialogue, and Decoder sensor labels.
+
+### Fixed
+- Keep sensor values and discovered select options independent for each configured AVR.
+
 ## v1.2.5 - 2026-07-10
 
 ### Fixed

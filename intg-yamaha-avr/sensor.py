@@ -8,7 +8,7 @@ import logging
 from typing import Any
 
 from ucapi import EntityTypes
-from ucapi.sensor import Attributes, DeviceClasses, States
+from ucapi.sensor import Attributes, Options, States
 from ucapi_framework import create_entity_id
 from ucapi_framework.entities import SensorEntity
 
@@ -48,7 +48,8 @@ class YamahaSensor(SensorEntity):
             name=f"{sensor_config.name}",
             features=[],
             attributes=attributes,
-            device_class=DeviceClasses.CUSTOM,
+            device_class=sensor_config.device_class,
+            options={Options.CUSTOM_LABEL: sensor_config.custom_label} if sensor_config.custom_label else None,
         )
 
         self.subscribe_to_device(device)

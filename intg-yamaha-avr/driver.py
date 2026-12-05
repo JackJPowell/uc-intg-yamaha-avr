@@ -35,6 +35,7 @@ async def main() -> None:
 
     driver: BaseIntegrationDriver[YamahaAVR, YamahaConfig] = BaseIntegrationDriver(
         device_class=YamahaAVR,
+        require_connection_before_registry=True,
         entity_classes=[
             YamahaMediaPlayer,
             YamahaRemote,
