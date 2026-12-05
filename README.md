@@ -133,26 +133,35 @@ We use [SemVer](http://semver.org/) for versioning. For the versions available, 
 
 ### Releases
 
-Push a `v<version>` tag or run **Build & Release** manually with a version such as
-`1.2.5` (without `v`). Keep `driver.json` and `pyproject.toml` versions in sync and
-add release notes under `## v<version>` in `CHANGELOG.md` before releasing.
-Both paths publish a non-draft GitHub release after the binary and Docker builds
-succeed. Images remain at `ghcr.io/jackjpowell/uc-intg-yamaha-avr`, for AMD64 and
-ARM64, with `latest` and the version's `v<version>` tag.
+The **Build & Release** workflow follows `uc-intg-demo` and delegates to
+[`JackJPowell/uc-intg-build@v1`](https://github.com/JackJPowell/uc-intg-build/tree/v1).
+It runs the configured pytest, Ruff, and mypy checks before packaging and publication.
 
-The native binary job uses [`ubuntu-22.04-arm`](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
-([glibc 2.35](https://packages.ubuntu.com/jammy/libc6)), Python 3.14, and:
+Push a `v<version>` tag or run the workflow manually with a version such as `1.2.5`
+(without `v`). For manual publication, the `v<version>` tag must already exist and
+point to the commit selected for the run. Keep `driver.json` and `pyproject.toml`
+versions in sync and add release notes under `## v<version>` in `CHANGELOG.md`.
+The shared workflow validates the tag, source, metadata, native libraries, and
+archive before publishing a non-draft release. Images remain at
+`ghcr.io/jackjpowell/uc-intg-yamaha-avr` for AMD64 and ARM64, with `latest` and the
+version's `v<version>` tag.
 
-```shell
-uv run --locked --no-dev --group build pyinstaller \
-  --clean --onedir --name intg-yamaha-avr \
-  --collect-all zeroconf intg-yamaha-avr/driver.py
-```
+The shared builder uses Python from `.python-version` and the committed `uv.lock`.
+Like the demo, Yamaha passes `--strip --collect-all zeroconf` to PyInstaller. Its
+ARM64 runner is Ubuntu 24.04; the mandatory glibc symbol check rejects binaries
+requiring a version above the explicitly configured **2.38** ceiling. A build that
+fails this check needs a compatible interpreter or native library build; do not
+raise the ceiling to bypass it.
 
-The `uc-intg-yamaha-avr-<version>-aarch64.tar.gz` archive extracts directly to
-`driver.json` and `bin/driver` plus `bin/_internal/`. The installer checksum file
-retains `sha256  <digest>  <filename>` lines. Release notes use the matching
-changelog heading, with a link to the changelog when absent.
+The repository name supplies the default image and archive names. The archive is
+`uc-intg-yamaha-avr-<version>-aarch64.tar.gz`. It extracts directly to
+`driver.json`, `bin/driver`, and `bin/_internal/`. The checksum asset remains
+`yamaha_avr_driver.hash`. Release notes use the matching changelog section; the
+shared workflow falls back to GitHub-generated notes if that section is absent.
+
+Dependabot checks the uv manifest/lockfile, GitHub Actions (including the shared
+workflow), and both Dockerfiles weekly. Review Python version changes together
+with `.python-version` and both Docker base images.
 
 Before accepting a release, run the ARM64 workflow, inspect the interpreter,
 bootloader, and bundled native libraries for the glibc 2.38 target, and test on
