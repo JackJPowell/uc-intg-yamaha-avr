@@ -18,7 +18,6 @@ from ucapi.select import States as SelectStates
 from ucapi.sensor import States as SensorStates
 from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, StatelessHTTPDevice
 from ucapi_framework.helpers import (
-    MediaPlayerAttributes,
     RemoteAttributes,
     SelectAttributes,
     SensorAttributes,
@@ -48,10 +47,12 @@ class YamahaAVR(StatelessHTTPDevice):
         self._sound_mode_list: list[str] = self._device_config.sound_modes or []
         self._min_volume_level: int = 0
         self._max_volume_level: int = 161
+        self._volume_step: int = 1
         self._zone: str = "main"
         self._speaker_pattern_count: int = 4
         self._features: dict = {}
         self._actual_volume: dict = {}
+        self._status_max_volume: int | None = None
         self._volume_level: int = 0  # Internal volume (0-161)
 
         # Sensor storage — keyed by sensor identifier.
@@ -150,11 +151,19 @@ class YamahaAVR(StatelessHTTPDevice):
     @property
     def volume_percent(self) -> int:
         """Return the current volume as a percentage (0-100) for the remote UI slider."""
-        percentage = int((self._volume_level / self.max_volume) * 100)
+        span = self.max_volume - self._min_volume_level
+        if span <= 0:
+            return 0
+        percentage = int(((self._volume_level - self._min_volume_level) / span) * 100)
         return max(0, min(100, percentage))
 
-    def get_display_volume(self) -> int:
+    def get_display_volume(self) -> float:
         """Return volume in the format specified by user's volume_mode config."""
+        # MusicCast speakers omit actual_volume, so there is no dB value to convert.
+        # Report the same normalized scale used by the slider commands instead.
+        if self._actual_volume.get("value") is None:
+            return self.volume_percent
+
         user_mode = self._device_config.volume_mode
         actual_mode = self._actual_volume.get("mode", "db")
         actual_value = self._actual_volume.get("value", 0.0)
@@ -166,9 +175,9 @@ class YamahaAVR(StatelessHTTPDevice):
                 return int(actual_value + 80.5)
         else:
             if actual_mode == "db":
-                return int(actual_value)
+                return float(actual_value)
             else:
-                return int(actual_value - 80.5)
+                return float(actual_value) - 80.5
 
     @property
     def volume_mode(self) -> str:
@@ -178,25 +187,41 @@ class YamahaAVR(StatelessHTTPDevice):
     @property
     def max_volume(self) -> int:
         """Return the maximum volume level."""
+        if self._actual_volume.get("value") is None and self._status_max_volume is not None:
+            return self._status_max_volume
         return self._max_volume_level if self._max_volume_level > 0 else 161
+
+    def _update_volume_from_status(self, status: dict[str, Any]) -> None:
+        """Read volume consistently during polling and command readback."""
+        actual_volume = status.get("actual_volume")
+        self._actual_volume = actual_volume if isinstance(actual_volume, dict) else {}
+        self._volume_level = status.get("volume", 0)
+        maximum = status.get("max_volume")
+        self._status_max_volume = (
+            maximum if isinstance(maximum, int) and not isinstance(maximum, bool) and maximum > 0 else None
+        )
 
     # ── Typed attribute accessors (coordinator pattern) ───────────────────────
     # Each entity type reads from the shared device state.
     # Accessors construct the appropriate dataclass on the fly.
 
-    def get_media_player_attributes(self, device_id: str) -> MediaPlayerAttributes | None:
-        """Return current MediaPlayer attributes for the given device."""
+    def get_media_player_attributes(self, device_id: str) -> dict[str, Any] | None:
+        """Return media state, retaining fractional dB values in a numeric mapping.
+
+        The framework's MediaPlayerAttributes helper restricts VOLUME to int.
+        A mapping lets ucapi carry the receiver's half-dB values unchanged.
+        """
         if device_id != self.identifier:
             return None
-        return MediaPlayerAttributes(
-            STATE=self._state,
-            SOURCE=self._source,
-            SOURCE_LIST=self._source_list,
-            MUTED=self._muted,
-            SOUND_MODE=self._sound_mode,
-            SOUND_MODE_LIST=self._sound_mode_list,
-            VOLUME=self.get_display_volume(),
-        )
+        return {
+            media_player.Attributes.STATE: self._state,
+            media_player.Attributes.SOURCE: self._source,
+            media_player.Attributes.SOURCE_LIST: self._source_list,
+            media_player.Attributes.MUTED: self._muted,
+            media_player.Attributes.SOUND_MODE: self._sound_mode,
+            media_player.Attributes.SOUND_MODE_LIST: self._sound_mode_list,
+            media_player.Attributes.VOLUME: self.get_display_volume(),
+        }
 
     def get_remote_attributes(self, device_id: str) -> RemoteAttributes | None:
         """Return current Remote attributes for the given device.
@@ -293,8 +318,7 @@ class YamahaAVR(StatelessHTTPDevice):
                 self._source = active_source_text if active_source_text else ""
                 self._sound_mode = status.get("sound_program", None)
 
-                self._actual_volume = status.get("actual_volume", {})
-                self._volume_level = status.get("volume", 0)
+                self._update_volume_from_status(status)
 
                 features_res = await avr.request(System.get_features())
                 self._features = await features_res.json()
@@ -304,9 +328,9 @@ class YamahaAVR(StatelessHTTPDevice):
                     main_zone = next(zone for zone in self._features["zone"] if zone["id"] == "main")
                     range_steps = main_zone["range_step"]
                     self._sound_mode_list = main_zone.get("sound_program_list", [])
-                    self._min_volume_level, self._max_volume_level = next(
-                        (item["min"], item["max"]) for item in range_steps if item["id"] == "volume"
-                    )
+                    volume_range = next(item for item in range_steps if item["id"] == "volume")
+                    self._min_volume_level, self._max_volume_level = volume_range["min"], volume_range["max"]
+                    self._volume_step = max(1, int(volume_range.get("step", 1)))
                     # Populate select options from the zone features dict.
                     # Only keys present in the actual features response are used,
                     # so selects not supported by this receiver get empty options.
@@ -563,8 +587,7 @@ class YamahaAVR(StatelessHTTPDevice):
                                 await asyncio.sleep(0.1)
                                 status_res = await avr.request(Zone.get_status(self.zone))
                                 status = await status_res.json()
-                                self._actual_volume = status.get("actual_volume", {})
-                                self._volume_level = status.get("volume", 0)
+                                self._update_volume_from_status(status)
                                 self._update_sensors_from_status(status)
                                 self.push_update()
 
@@ -723,26 +746,18 @@ class YamahaAVR(StatelessHTTPDevice):
     # ── Volume helpers ────────────────────────────────────────────────────────
 
     def _calculate_volume(self, kwargs: dict[str, Any]) -> int:
-        """Calculate absolute volume level from a percentage (0-100)."""
-        volume_level = kwargs.get("volume_level", 0)
-        volume = 0
-
-        if volume_level is not None:
-            try:
-                percentage = int(volume_level)
-                volume = int((percentage / 100.0) * self.max_volume)
-                _LOG.debug(
-                    "[%s] Converting volume_level %s%% to %s (max: %s)",
-                    self.log_id,
-                    percentage,
-                    volume,
-                    self.max_volume,
-                )
-            except (ValueError, TypeError):
-                _LOG.warning("[%s] Invalid volume_level value: %s", self.log_id, volume_level)
-                volume = 0
-
-        return int(volume)
+        """Map a 0–100 slider command to Yamaha's raw range, independently of display mode."""
+        percentage = numeric_value(kwargs.get("volume_level"))
+        if not 0 <= percentage <= 100:
+            raise ValueError("Slider volume must be between 0 and 100")
+        minimum, maximum = self._min_volume_level, self.max_volume
+        if maximum <= minimum:
+            raise ValueError("Receiver volume range is unavailable")
+        # Decimal arithmetic keeps fractional slider positions stable at step boundaries.
+        target = Decimal(str(minimum)) + Decimal(str(percentage)) * Decimal(str(maximum - minimum)) / 100
+        step_count = round((target - minimum) / self._volume_step)
+        volume = minimum + step_count * self._volume_step
+        return max(minimum, min(maximum, volume))
 
     # ── Sensor helpers ────────────────────────────────────────────────────────
 

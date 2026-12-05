@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Report Sleep timer as a duration in minutes and add compact Subwoofer, Dialogue, and Decoder sensor labels.
 
 ### Fixed
+- Potential fix for R3 slider and relative volume
+- MusicCast speakers without `actual_volume` now report normalized volume instead of a constant 80, using the reported maximum during polling and command readback (#20, #21).
 - Keep sensor values and discovered select options independent for each configured AVR.
 
 ## v1.2.5 - 2026-07-10

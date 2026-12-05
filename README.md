@@ -31,6 +31,24 @@ Supported commands:
 
 
 
+MusicCast speakers that omit `actual_volume` report volume on a 0–100 scale using
+their raw volume and reported maximum (for example, 34 out of 60 reports 56).
+This fallback applies regardless of the configured volume mode because those
+speakers do not provide an actual dB value. Receivers that provide `actual_volume`
+retain the selected display mode.
+
+For receivers, **Relative** volume mode reports the AVR's dB value, including
+half-dB values, from entity creation through volume-key and slider readback.
+Slider commands are interpreted as 0–100 positions in either display mode and
+mapped to the receiver's raw minimum, maximum, and step. **Absolute** retains the
+existing numeric display conversion.
+
+Relative-mode slider display is experimental: the Remote receives dB feedback
+while slider commands use percentages, following the HTP-1 integration approach.
+To verify it, select Relative and compare the volume-key display with the AVR,
+then check slider movement and the position after receiver feedback arrives.
+If the slider position is incorrect, use Absolute while compatibility is assessed.
+
 ### Audio adjustments and sensors
 
 Number entities provide **Bass**, **Treble**, **Subwoofer**, **Dialogue** (level),

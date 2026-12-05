@@ -62,7 +62,7 @@ class YamahaMediaPlayer(MediaPlayerEntity):
                 Attributes.MUTED: device.muted,
                 Attributes.SOUND_MODE: device.sound_mode if device.sound_mode else "",
                 Attributes.SOUND_MODE_LIST: device.sound_mode_list,
-                Attributes.VOLUME: device.volume_percent,
+                Attributes.VOLUME: device.get_display_volume(),
             },
             device_class=DeviceClasses.RECEIVER,
             options={media_player.Options.SIMPLE_COMMANDS: simple_commands},
