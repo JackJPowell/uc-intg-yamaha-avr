@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## Unreleased
+## v1.3.1
 
 ### Added
 - Model-specific number controls for bass, treble, subwoofer trim, dialogue level, and dialogue lift, using receiver-advertised ranges and steps.
