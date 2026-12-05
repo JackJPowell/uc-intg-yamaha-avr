@@ -68,6 +68,12 @@ services:
     restart: unless-stopped
 ```
 
+Container startup uses `/opt/venv/bin/python` explicitly. Existing deployments may
+retain a custom command or an older `PATH` after an image upgrade. Remove the
+persisted command override, or set it to
+`/opt/venv/bin/python -u intg-yamaha-avr/driver.py`. Recreate the container while
+preserving the existing `/config` bind mount or volume; do not delete configuration.
+
 ### Install on Remote
 
 - Download tar.gz file from Releases section of this repository
@@ -75,12 +81,28 @@ services:
 
 ### Setup (For Development)
 
-- Requires Python 3.11
-- Install required libraries:  
-  (using a [virtual environment](https://docs.python.org/3/library/venv.html) is highly recommended)
+- Install Python 3.14 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+- Install the locked runtime and development tools:
+
 ```shell
-pip3 install -r requirements.txt
+uv sync --locked
 ```
+
+`pyproject.toml` declares dependencies; `uv.lock` locks them for development, CI,
+and Docker. Python 3.11 remains the declared application minimum; builds use 3.14
+from `.python-version`. Change dependencies with `uv add LIBRARY` or
+`uv add --dev TOOL` and commit both files. Packaging tools live in the separate
+`build` group. Run tools with `uv run --locked`; see [Code Style](docs/code_guidelines.md).
+
+To develop with automatic reload:
+
+```shell
+docker compose -f dev/compose.yaml up --build
+```
+
+This mounts the source at `/app` and keeps dependencies in `/opt/venv`. Configuration
+persists in the `yamaha-config` volume. Rebuild after dependency changes. Update
+`.python-version` and both Docker base images together when changing Python.
 
 For running a separate integration driver on your network for Remote Two/3, the configuration in file
 [driver.json](driver.json) needs to be changed:
@@ -93,7 +115,7 @@ For running a separate integration driver on your network for Remote Two/3, the 
 ### Run
 
 ```shell
-UC_CONFIG_HOME=./ python3 intg-yamaha-avr/driver.py
+UC_CONFIG_HOME=./ uv run --locked python intg-yamaha-avr/driver.py
 ```
 
 See available [environment variables](https://github.com/unfoldedcircle/integration-python-library#environment-variables)
@@ -108,6 +130,35 @@ The client name prefix used for pairing can be set in ENV variable `UC_CLIENT_NA
 
 We use [SemVer](http://semver.org/) for versioning. For the versions available, see the
 [tags and releases in this repository](https://github.com/jackjpowell/uc-intg-yamaha-avr/releases).
+
+### Releases
+
+Push a `v<version>` tag or run **Build & Release** manually with a version such as
+`1.2.5` (without `v`). Keep `driver.json` and `pyproject.toml` versions in sync and
+add release notes under `## v<version>` in `CHANGELOG.md` before releasing.
+Both paths publish a non-draft GitHub release after the binary and Docker builds
+succeed. Images remain at `ghcr.io/jackjpowell/uc-intg-yamaha-avr`, for AMD64 and
+ARM64, with `latest` and the version's `v<version>` tag.
+
+The native binary job uses [`ubuntu-22.04-arm`](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+([glibc 2.35](https://packages.ubuntu.com/jammy/libc6)), Python 3.14, and:
+
+```shell
+uv run --locked --no-dev --group build pyinstaller \
+  --clean --onedir --name intg-yamaha-avr \
+  --collect-all zeroconf intg-yamaha-avr/driver.py
+```
+
+The `uc-intg-yamaha-avr-<version>-aarch64.tar.gz` archive extracts directly to
+`driver.json` and `bin/driver` plus `bin/_internal/`. The installer checksum file
+retains `sha256  <digest>  <filename>` lines. Release notes use the matching
+changelog heading, with a link to the changelog when absent.
+
+Before accepting a release, run the ARM64 workflow, inspect the interpreter,
+bootloader, and bundled native libraries for the glibc 2.38 target, and test on
+that device. [PyInstaller does not bundle glibc](https://www.pyinstaller.org/en/stable/usage.html#making-gnu-linux-apps-forward-compatible).
+Local x86 builds do not establish ARM64 or device compatibility. Validate both
+Docker architectures without publishing when checking changes locally.
 
 ## Changelog
 

@@ -70,8 +70,6 @@ target/
 # IPython Notebook
 .ipynb_checkpoints
 
-# pyenv
-.python-version
 
 # celery beat schedule file
 celerybeat-schedule
@@ -105,4 +103,8 @@ config.json
 env
 licenses.json
 tools/licenses.md
-uv.lock
+.venv/
+.ruff_cache/
+.mypy_cache/
+artifacts/
+*.tar.gz

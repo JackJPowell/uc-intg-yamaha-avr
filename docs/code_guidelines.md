@@ -1,48 +1,30 @@
 # Code Style
 
-- Code line length: 120
-- Use double quotes as default (don't mix and match for simple quoting, checked with pylint).
-- Configuration:
-    - `.pylint.rc` for pylint
-    - `setup.cfg` for flake8 and isort
+Tool defaults in `pyproject.toml` follow uc-intg-demo: 120 columns, Ruff's E4/E7/E9/F/I
+rules, Python 3.11 analysis, strict annotated definitions in mypy, and pytest
+looking in `tests` with `intg-yamaha-avr` on its import path. Existing application
+code may have lint and typing debt; avoid reformatting unrelated code.
 
-## Tooling
-
-Install all code linting tools:
+Install and run tools from the lockfile:
 
 ```shell
-pip3 install -r test-requirements.txt
+uv sync --locked
+uv run --locked ruff check intg-yamaha-avr
+uv run --locked ruff format --check intg-yamaha-avr
+uv run --locked mypy
+uv run --locked pytest
 ```
 
-### Verify
-
-The following tests are run as GitHub action for each push on the main branch and for pull requests.
-They can also be run anytime on a local developer machine:
-```shell
-python -m pylint intg-appletv
-python -m flake8 intg-appletv --count --show-source --statistics
-python -m isort intg-appletv/. --check --verbose 
-python -m black intg-appletv --check --verbose --line-length 120
-```
-
-Linting integration in PyCharm/IntelliJ IDEA:
-1. Install plugin [Pylint](https://plugins.jetbrains.com/plugin/11084-pylint)
-2. Open Pylint window and run a scan: `Check Module` or `Check Current File`
-
-### Format Code
-```shell
-python -m black intg-appletv --line-length 120
-```
-
-PyCharm/IntelliJ IDEA integration:
-1. Go to `Preferences or Settings -> Tools -> Black`
-2. Configure:
-- Python interpreter
-- Use Black formatter: `On code reformat` & optionally `On save`
-- Arguments: `--line-length 120`
-
-### Sort Imports
+Regression tests live under `tests`. Add focused coverage there when appropriate.
+The `test`, `lint`, and `typing` groups are included in `dev`; `build` is selected
+explicitly for packaging. The original development tools remain available:
 
 ```shell
-python -m isort intg-appletv/.
+uv run --locked pylint intg-yamaha-avr
+uv run --locked flake8 intg-yamaha-avr --count --show-source --statistics
+uv run --locked isort intg-yamaha-avr --check --verbose
+uv run --locked black intg-yamaha-avr --check --line-length 120
 ```
+
+Use `uv add --dev TOOL` for new development tools, then commit both the manifest
+and lockfile. Format only code you intend to change.

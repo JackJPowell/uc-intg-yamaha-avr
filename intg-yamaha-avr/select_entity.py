@@ -8,12 +8,13 @@ import logging
 from typing import Any
 
 import ucapi
-from avr import YamahaAVR
-from const import YamahaConfig, SelectConfig
 from ucapi import EntityTypes, StatusCodes
 from ucapi.select import Attributes, Commands, States
 from ucapi_framework import create_entity_id
 from ucapi_framework.entities import SelectEntity
+
+from avr import YamahaAVR
+from const import SelectConfig, YamahaConfig
 
 _LOG = logging.getLogger(__name__)
 
@@ -36,9 +37,7 @@ class YamahaSelect(SelectEntity):
         self._device = device
         self._select_id = select_config.identifier
 
-        entity_id = create_entity_id(
-            EntityTypes.SELECT, config_device.identifier, select_config.identifier
-        )
+        entity_id = create_entity_id(EntityTypes.SELECT, config_device.identifier, select_config.identifier)
 
         _LOG.debug("Initializing select entity: %s", entity_id)
 
@@ -61,9 +60,7 @@ class YamahaSelect(SelectEntity):
             self.set_unavailable()
             return
 
-        attrs = self._device.get_select_attributes(
-            self._device.identifier, self._select_id
-        )
+        attrs = self._device.get_select_attributes(self._device.identifier, self._select_id)
         if attrs is not None:
             self.update(attrs)
 

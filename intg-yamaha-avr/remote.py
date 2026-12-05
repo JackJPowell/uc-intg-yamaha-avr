@@ -9,9 +9,7 @@ import logging
 import re
 from typing import Any
 
-from avr import YamahaAVR
 import ucapi
-from const import SimpleCommands, YamahaConfig
 from ucapi import EntityTypes, StatusCodes, media_player
 from ucapi.media_player import States as MediaStates
 from ucapi.remote import Attributes, Commands, Features, Remote
@@ -19,6 +17,9 @@ from ucapi.remote import States as RemoteStates
 from ucapi.ui import Buttons
 from ucapi_framework import create_entity_id
 from ucapi_framework.entities import RemoteEntity
+
+from avr import YamahaAVR
+from const import SimpleCommands, YamahaConfig
 
 _LOG = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ class YamahaRemote(RemoteEntity):
         """Map media player states to remote states."""
         return YAMAHA_REMOTE_STATE_MAPPING.get(device_state, RemoteStates.UNKNOWN)
 
-    def get_int_param(self, param: str, params: dict[str, Any], default: int):
+    def get_int_param(self, param: str, params: dict[str, Any], default: int) -> int:
         """Get parameter in integer format."""
         try:
             value = params.get(param, default)
@@ -83,9 +84,7 @@ class YamahaRemote(RemoteEntity):
             return int(float(value))
         return default
 
-    async def command_handler(
-        self, entity: Remote, cmd_id: str, params: dict[str, Any] | None = None
-    ) -> StatusCodes:
+    async def command_handler(self, entity: Remote, cmd_id: str, params: dict[str, Any] | None = None) -> StatusCodes:
         """
         Remote entity command handler.
 
@@ -112,14 +111,12 @@ class YamahaRemote(RemoteEntity):
             await self.handle_command(cmd_id, params)
         return StatusCodes.OK
 
-    async def handle_command(
-        self, cmd_id: str, params: dict[str, Any] | None = None
-    ) -> StatusCodes:
+    async def handle_command(self, cmd_id: str, params: dict[str, Any] | None = None) -> StatusCodes:
         """Handle command."""
         command = ""
         delay = 0
-        pattern = 0
-        scene_id = 1
+        pattern: int | str = 0
+        scene_id: int | str = 1
 
         if params:
             command = params.get("command", "")
@@ -140,42 +137,26 @@ class YamahaRemote(RemoteEntity):
         try:
             if cmd_id == media_player.Commands.ON:
                 _LOG.debug("Sending ON command to AVR")
-                await yamaha.send_command(
-                    "setPower", group="zone", zone="main", power="on"
-                )
+                await yamaha.send_command("setPower", group="zone", zone="main", power="on")
             elif cmd_id == media_player.Commands.OFF:
                 _LOG.debug("Sending OFF command to AVR")
-                await yamaha.send_command(
-                    "setPower", group="zone", zone="main", power="standby"
-                )
+                await yamaha.send_command("setPower", group="zone", zone="main", power="standby")
             elif cmd_id == media_player.Commands.TOGGLE:
                 _LOG.debug("Sending TOGGLE command to AVR")
-                await yamaha.send_command(
-                    "setPower", group="zone", zone="main", power="toggle"
-                )
+                await yamaha.send_command("setPower", group="zone", zone="main", power="toggle")
             elif cmd_id == Commands.SEND_CMD:
                 match command:
                     case media_player.Commands.ON:
                         _LOG.debug("Sending ON command to AVR")
-                        await yamaha.send_command(
-                            "setPower", group="zone", zone="main", power="on"
-                        )
+                        await yamaha.send_command("setPower", group="zone", zone="main", power="on")
                     case media_player.Commands.OFF:
-                        await yamaha.send_command(
-                            "setPower", group="zone", zone="main", power="standby"
-                        )
+                        await yamaha.send_command("setPower", group="zone", zone="main", power="standby")
                     case media_player.Commands.TOGGLE:
-                        await yamaha.send_command(
-                            "setPower", group="zone", zone="main", power="toggle"
-                        )
+                        await yamaha.send_command("setPower", group="zone", zone="main", power="toggle")
                     case media_player.Commands.VOLUME_UP:
-                        await yamaha.send_command(
-                            "setVolume", group="zone", zone="main", volume="up"
-                        )
+                        await yamaha.send_command("setVolume", group="zone", zone="main", volume="up")
                     case media_player.Commands.VOLUME_DOWN:
-                        await yamaha.send_command(
-                            "setVolume", group="zone", zone="main", volume="down"
-                        )
+                        await yamaha.send_command("setVolume", group="zone", zone="main", volume="down")
                     case media_player.Commands.VOLUME:
                         volume_level = params.get("volume") if params else None
                         await yamaha.send_command(
@@ -185,69 +166,37 @@ class YamahaRemote(RemoteEntity):
                             volume_level=volume_level,
                         )
                     case media_player.Commands.MUTE:
-                        await yamaha.send_command(
-                            "setMute", group="zone", zone="main", mute=True
-                        )
+                        await yamaha.send_command("setMute", group="zone", zone="main", mute=True)
                     case media_player.Commands.UNMUTE:
-                        await yamaha.send_command(
-                            "setMute", group="zone", zone="main", mute=False
-                        )
+                        await yamaha.send_command("setMute", group="zone", zone="main", mute=False)
                     case media_player.Commands.MUTE_TOGGLE:
-                        await yamaha.send_command(
-                            "setMute", group="zone", zone="main", mute="toggle"
-                        )
+                        await yamaha.send_command("setMute", group="zone", zone="main", mute="toggle")
                     case media_player.Commands.CURSOR_UP:
-                        await yamaha.send_command(
-                            "controlCursor", group="zone", zone="main", cursor="up"
-                        )
+                        await yamaha.send_command("controlCursor", group="zone", zone="main", cursor="up")
                     case media_player.Commands.CURSOR_DOWN:
-                        await yamaha.send_command(
-                            "controlCursor", group="zone", zone="main", cursor="down"
-                        )
+                        await yamaha.send_command("controlCursor", group="zone", zone="main", cursor="down")
                     case media_player.Commands.CURSOR_LEFT:
-                        await yamaha.send_command(
-                            "controlCursor", group="zone", zone="main", cursor="left"
-                        )
+                        await yamaha.send_command("controlCursor", group="zone", zone="main", cursor="left")
                     case media_player.Commands.CURSOR_RIGHT:
-                        await yamaha.send_command(
-                            "controlCursor", group="zone", zone="main", cursor="right"
-                        )
+                        await yamaha.send_command("controlCursor", group="zone", zone="main", cursor="right")
                     case media_player.Commands.CURSOR_ENTER:
-                        await yamaha.send_command(
-                            "controlCursor", group="zone", zone="main", cursor="select"
-                        )
+                        await yamaha.send_command("controlCursor", group="zone", zone="main", cursor="select")
                     case media_player.Commands.BACK | SimpleCommands.RETURN.value:
-                        await yamaha.send_command(
-                            "controlCursor", group="zone", zone="main", cursor="return"
-                        )
+                        await yamaha.send_command("controlCursor", group="zone", zone="main", cursor="return")
                     case media_player.Commands.INFO:
-                        await yamaha.send_command(
-                            "controlMenu", group="zone", zone="main", menu="display"
-                        )
+                        await yamaha.send_command("controlMenu", group="zone", zone="main", menu="display")
                     case media_player.Commands.SETTINGS:
-                        await yamaha.send_command(
-                            "controlMenu", group="zone", zone="main", menu="on_screen"
-                        )
+                        await yamaha.send_command("controlMenu", group="zone", zone="main", menu="on_screen")
                     case media_player.Commands.HOME:
-                        await yamaha.send_command(
-                            "controlMenu", group="zone", zone="main", menu="home"
-                        )
+                        await yamaha.send_command("controlMenu", group="zone", zone="main", menu="home")
                     case media_player.Commands.FUNCTION_RED:
-                        await yamaha.send_command(
-                            "controlMenu", group="zone", zone="main", menu="red"
-                        )
+                        await yamaha.send_command("controlMenu", group="zone", zone="main", menu="red")
                     case media_player.Commands.FUNCTION_GREEN:
-                        await yamaha.send_command(
-                            "controlMenu", group="zone", zone="main", menu="green"
-                        )
+                        await yamaha.send_command("controlMenu", group="zone", zone="main", menu="green")
                     case media_player.Commands.FUNCTION_YELLOW:
-                        await yamaha.send_command(
-                            "controlMenu", group="zone", zone="main", menu="yellow"
-                        )
+                        await yamaha.send_command("controlMenu", group="zone", zone="main", menu="yellow")
                     case media_player.Commands.FUNCTION_BLUE:
-                        await yamaha.send_command(
-                            "controlMenu", group="zone", zone="main", menu="blue"
-                        )
+                        await yamaha.send_command("controlMenu", group="zone", zone="main", menu="blue")
                     case media_player.Commands.SELECT_SOURCE:
                         await yamaha.send_command(
                             "setInput",
@@ -264,107 +213,46 @@ class YamahaRemote(RemoteEntity):
                         )
                     # --- simple commands ---
                     case SimpleCommands.SLEEP_OFF.value | SimpleCommands.SLEEP_OFF:
-                        await yamaha.send_command(
-                            "setSleep", group="zone", zone="main", sleep="0"
-                        )
+                        await yamaha.send_command("setSleep", group="zone", zone="main", sleep="0")
                     case SimpleCommands.SLEEP_30.value | SimpleCommands.SLEEP_30:
-                        await yamaha.send_command(
-                            "setSleep", group="zone", zone="main", sleep="30"
-                        )
+                        await yamaha.send_command("setSleep", group="zone", zone="main", sleep="30")
                     case SimpleCommands.SLEEP_60.value | SimpleCommands.SLEEP_60:
-                        await yamaha.send_command(
-                            "setSleep", group="zone", zone="main", sleep="60"
-                        )
+                        await yamaha.send_command("setSleep", group="zone", zone="main", sleep="60")
                     case SimpleCommands.SLEEP_90.value | SimpleCommands.SLEEP_90:
-                        await yamaha.send_command(
-                            "setSleep", group="zone", zone="main", sleep="90"
-                        )
+                        await yamaha.send_command("setSleep", group="zone", zone="main", sleep="90")
                     case SimpleCommands.SLEEP_120.value | SimpleCommands.SLEEP_120:
-                        await yamaha.send_command(
-                            "setSleep", group="zone", zone="main", sleep="120"
-                        )
-                    case (
-                        SimpleCommands.HDMI_OUTPUT_1_ON.value
-                        | SimpleCommands.HDMI_OUTPUT_1_ON
-                    ):
-                        await yamaha.send_command(
-                            "setHdmiOut1", group="system", enabled=True
-                        )
-                    case (
-                        SimpleCommands.HDMI_OUTPUT_2_ON.value
-                        | SimpleCommands.HDMI_OUTPUT_2_ON
-                    ):
-                        await yamaha.send_command(
-                            "setHdmiOut2", group="system", enabled=True
-                        )
-                    case (
-                        SimpleCommands.HDMI_OUTPUT_1_OFF.value
-                        | SimpleCommands.HDMI_OUTPUT_1_OFF
-                    ):
-                        await yamaha.send_command(
-                            "setHdmiOut1", group="system", enabled=False
-                        )
-                    case (
-                        SimpleCommands.HDMI_OUTPUT_2_OFF.value
-                        | SimpleCommands.HDMI_OUTPUT_2_OFF
-                    ):
-                        await yamaha.send_command(
-                            "setHdmiOut2", group="system", enabled=False
-                        )
-                    case (
-                        SimpleCommands.SOUND_MODE_DIRECT.value
-                        | SimpleCommands.SOUND_MODE_DIRECT
-                    ):
-                        await yamaha.send_command(
-                            "setDirect", group="zone", zone="main"
-                        )
-                    case (
-                        SimpleCommands.SOUND_MODE_PURE.value
-                        | SimpleCommands.SOUND_MODE_PURE
-                    ):
-                        await yamaha.send_command(
-                            "setPureDirect", group="zone", zone="main"
-                        )
-                    case (
-                        SimpleCommands.SOUND_MODE_CLEAR_VOICE.value
-                        | SimpleCommands.SOUND_MODE_CLEAR_VOICE
-                    ):
-                        await yamaha.send_command(
-                            "setClearVoice", group="zone", zone="main"
-                        )
+                        await yamaha.send_command("setSleep", group="zone", zone="main", sleep="120")
+                    case SimpleCommands.HDMI_OUTPUT_1_ON.value | SimpleCommands.HDMI_OUTPUT_1_ON:
+                        await yamaha.send_command("setHdmiOut1", group="system", enabled=True)
+                    case SimpleCommands.HDMI_OUTPUT_2_ON.value | SimpleCommands.HDMI_OUTPUT_2_ON:
+                        await yamaha.send_command("setHdmiOut2", group="system", enabled=True)
+                    case SimpleCommands.HDMI_OUTPUT_1_OFF.value | SimpleCommands.HDMI_OUTPUT_1_OFF:
+                        await yamaha.send_command("setHdmiOut1", group="system", enabled=False)
+                    case SimpleCommands.HDMI_OUTPUT_2_OFF.value | SimpleCommands.HDMI_OUTPUT_2_OFF:
+                        await yamaha.send_command("setHdmiOut2", group="system", enabled=False)
+                    case SimpleCommands.SOUND_MODE_DIRECT.value | SimpleCommands.SOUND_MODE_DIRECT:
+                        await yamaha.send_command("setDirect", group="zone", zone="main")
+                    case SimpleCommands.SOUND_MODE_PURE.value | SimpleCommands.SOUND_MODE_PURE:
+                        await yamaha.send_command("setPureDirect", group="zone", zone="main")
+                    case SimpleCommands.SOUND_MODE_CLEAR_VOICE.value | SimpleCommands.SOUND_MODE_CLEAR_VOICE:
+                        await yamaha.send_command("setClearVoice", group="zone", zone="main")
                     case "SCENE":
                         if int(scene_id) in range(1, 10):
-                            await yamaha.send_command(
-                                "setScene", group="zone", zone="main", scene=scene_id
-                            )
+                            await yamaha.send_command("setScene", group="zone", zone="main", scene=scene_id)
                         else:
                             return ucapi.StatusCodes.BAD_REQUEST
                     case "SPEAKER_PATTERN":
                         if int(pattern) > 0:
-                            await yamaha.send_command(
-                                "setSpeakerPattern", group="system", pattern=pattern
-                            )
+                            await yamaha.send_command("setSpeakerPattern", group="system", pattern=pattern)
                         else:
                             return ucapi.StatusCodes.BAD_REQUEST
 
                     case SimpleCommands.OPTIONS.value | SimpleCommands.OPTIONS:
-                        await yamaha.send_command(
-                            "controlMenu", group="zone", zone="main", menu="option"
-                        )
-                    case (
-                        SimpleCommands.SURROUND_AI_ON.value
-                        | SimpleCommands.SURROUND_AI_ON
-                    ):
-                        await yamaha.send_command(
-                            "setSurroundAI", group="zone", zone="main", enabled="True"
-                        )
-                    case (
-                        SimpleCommands.SURROUND_AI_OFF.value
-                        | SimpleCommands.SURROUND_AI_OFF
-                    ):
-                        await yamaha.send_command(
-                            "setSurroundAI", group="zone", zone="main", enabled="False"
-                        )
+                        await yamaha.send_command("controlMenu", group="zone", zone="main", menu="option")
+                    case SimpleCommands.SURROUND_AI_ON.value | SimpleCommands.SURROUND_AI_ON:
+                        await yamaha.send_command("setSurroundAI", group="zone", zone="main", enabled="True")
+                    case SimpleCommands.SURROUND_AI_OFF.value | SimpleCommands.SURROUND_AI_OFF:
+                        await yamaha.send_command("setSurroundAI", group="zone", zone="main", enabled="False")
                     case (
                         SimpleCommands.FM_1.value
                         | SimpleCommands.FM_1
@@ -428,13 +316,9 @@ class YamahaRemote(RemoteEntity):
                             zone="main",
                         )
                     case SimpleCommands.TUNER_NEXT.value | SimpleCommands.TUNER_NEXT:
-                        await yamaha.send_command(
-                            "switchPreset", group="tuner", direction="next"
-                        )
+                        await yamaha.send_command("switchPreset", group="tuner", direction="next")
                     case SimpleCommands.TUNER_PREV.value | SimpleCommands.TUNER_PREV:
-                        await yamaha.send_command(
-                            "switchPreset", group="tuner", direction="previous"
-                        )
+                        await yamaha.send_command("switchPreset", group="tuner", direction="previous")
                     case (
                         SimpleCommands.NETUSB_1.value
                         | SimpleCommands.NETUSB_1
@@ -469,9 +353,7 @@ class YamahaRemote(RemoteEntity):
             elif cmd_id == Commands.SEND_CMD_SEQUENCE:
                 commands = params.get("sequence", []) if params else []
                 for command in commands:
-                    await self.handle_command(
-                        Commands.SEND_CMD, {"command": command, "params": params}
-                    )
+                    await self.handle_command(Commands.SEND_CMD, {"command": command, "params": params})
                     if delay > 0:
                         await asyncio.sleep(delay)
             else:

@@ -10,18 +10,19 @@ import asyncio
 import logging
 import os
 
+from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, get_config_path
+
 from avr import YamahaAVR
-from const import YamahaConfig, SENSORS
+from const import SENSORS, YamahaConfig
 from discover import YamahaReceiverDiscovery
 from media_player import YamahaMediaPlayer
 from remote import YamahaRemote
 from select_entity import YamahaSelect
 from sensor import YamahaSensor
 from setup import YamahaSetupFlow
-from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, get_config_path
 
 
-async def main():
+async def main() -> None:
     """Start the Remote Two integration driver."""
     logging.basicConfig()
 
@@ -32,18 +33,13 @@ async def main():
     logging.getLogger("sensor").setLevel(level)
     logging.getLogger("setup").setLevel(level)
 
-    driver = BaseIntegrationDriver(
+    driver: BaseIntegrationDriver[YamahaAVR, YamahaConfig] = BaseIntegrationDriver(
         device_class=YamahaAVR,
         entity_classes=[
             YamahaMediaPlayer,
             YamahaRemote,
-            lambda cfg, dev: [
-                YamahaSensor(cfg, dev, sensor_config) for sensor_config in SENSORS
-            ],
-            lambda cfg, dev: [
-                YamahaSelect(cfg, dev, select_config)
-                for select_config in dev.selects.values()
-            ],
+            lambda cfg, dev: [YamahaSensor(cfg, dev, sensor_config) for sensor_config in SENSORS],
+            lambda cfg, dev: [YamahaSelect(cfg, dev, select_config) for select_config in dev.selects.values()],
         ],
     )
 

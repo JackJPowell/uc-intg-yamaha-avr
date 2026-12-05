@@ -9,18 +9,19 @@ from asyncio import AbstractEventLoop
 from typing import Any
 
 import aiohttp
-from const import YamahaConfig, SENSORS, SELECTS, SensorConfig, SelectConfig
-from pyamaha import AsyncDevice, System, Tuner, Zone, NetUSB
+from pyamaha import AsyncDevice, NetUSB, System, Tuner, Zone
 from ucapi import media_player
 from ucapi.select import States as SelectStates
 from ucapi.sensor import States as SensorStates
-from ucapi_framework import StatelessHTTPDevice, BaseIntegrationDriver
+from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, StatelessHTTPDevice
 from ucapi_framework.helpers import (
     MediaPlayerAttributes,
     RemoteAttributes,
-    SensorAttributes,
     SelectAttributes,
+    SensorAttributes,
 )
+
+from const import SELECTS, SENSORS, SelectConfig, SensorConfig, YamahaConfig
 
 _LOG = logging.getLogger(__name__)
 
@@ -32,13 +33,11 @@ class YamahaAVR(StatelessHTTPDevice):
         self,
         device_config: YamahaConfig,
         loop: AbstractEventLoop | None = None,
-        config_manager=None,
+        config_manager: BaseConfigManager[YamahaConfig] | None = None,
         driver: BaseIntegrationDriver | None = None,
     ) -> None:
         """Create instance."""
-        super().__init__(
-            device_config, loop, config_manager=config_manager, driver=driver
-        )
+        super().__init__(device_config, loop, config_manager=config_manager, driver=driver)
         self._yamaha_avr: AsyncDevice | None = None
         self._connection_attempts: int = 0
         self._source_list: list[str] = self._device_config.input_list or []
@@ -79,11 +78,7 @@ class YamahaAVR(StatelessHTTPDevice):
     @property
     def log_id(self) -> str:
         """Return a log identifier."""
-        return (
-            self._device_config.name
-            if self._device_config.name
-            else self._device_config.identifier
-        )
+        return self._device_config.name if self._device_config.name else self._device_config.identifier
 
     @property
     def name(self) -> str:
@@ -179,9 +174,7 @@ class YamahaAVR(StatelessHTTPDevice):
     # Each entity type reads from the shared device state.
     # Accessors construct the appropriate dataclass on the fly.
 
-    def get_media_player_attributes(
-        self, device_id: str
-    ) -> MediaPlayerAttributes | None:
+    def get_media_player_attributes(self, device_id: str) -> MediaPlayerAttributes | None:
         """Return current MediaPlayer attributes for the given device."""
         if device_id != self.identifier:
             return None
@@ -205,17 +198,13 @@ class YamahaAVR(StatelessHTTPDevice):
             return None
         return RemoteAttributes(STATE=None)
 
-    def get_sensor_attributes(
-        self, device_id: str, sensor_id: str
-    ) -> SensorAttributes | None:
+    def get_sensor_attributes(self, device_id: str, sensor_id: str) -> SensorAttributes | None:
         """Return current Sensor attributes for the given sensor on the device."""
         if device_id != self.identifier:
             return None
         return self._sensor_attributes(sensor_id)
 
-    def get_select_attributes(
-        self, device_id: str, select_id: str
-    ) -> SelectAttributes | None:
+    def get_select_attributes(self, device_id: str, select_id: str) -> SelectAttributes | None:
         """Return current Select attributes for the given select on the device.
 
         The current option is read from the shared SensorConfig.value so that
@@ -229,11 +218,7 @@ class YamahaAVR(StatelessHTTPDevice):
         # Value lives in the matching SensorConfig — single source of truth.
         sensor_cfg = self.sensors.get(select_id)
         current_value = sensor_cfg.value if sensor_cfg else None
-        select_state = (
-            SelectStates.ON
-            if self._state == media_player.States.ON
-            else SelectStates.UNAVAILABLE
-        )
+        select_state = SelectStates.ON if self._state == media_player.States.ON else SelectStates.UNAVAILABLE
         return SelectAttributes(
             STATE=select_state,
             CURRENT_OPTION=str(current_value) if current_value is not None else "",
@@ -303,20 +288,14 @@ class YamahaAVR(StatelessHTTPDevice):
 
                 features_res = await avr.request(System.get_features())
                 self._features = await features_res.json()
-                self._speaker_pattern_count = self._features.get("system", {}).get(
-                    "speaker_pattern_count", 0
-                )
+                self._speaker_pattern_count = self._features.get("system", {}).get("speaker_pattern_count", 0)
 
                 try:
-                    main_zone = next(
-                        zone for zone in self._features["zone"] if zone["id"] == "main"
-                    )
+                    main_zone = next(zone for zone in self._features["zone"] if zone["id"] == "main")
                     range_steps = main_zone["range_step"]
                     self._sound_mode_list = main_zone.get("sound_program_list", [])
                     self._min_volume_level, self._max_volume_level = next(
-                        (item["min"], item["max"])
-                        for item in range_steps
-                        if item["id"] == "volume"
+                        (item["min"], item["max"]) for item in range_steps if item["id"] == "volume"
                     )
                     # Populate select options from the zone features dict.
                     # Only keys present in the actual features response are used,
@@ -328,9 +307,7 @@ class YamahaAVR(StatelessHTTPDevice):
                         if select_cfg.features_zone_key:
                             opts = main_zone.get(select_cfg.features_zone_key)
                             if opts:
-                                select_cfg.options = [
-                                    str(o) for o in opts if str(o) not in _NAV_ONLY
-                                ]
+                                select_cfg.options = [str(o) for o in opts if str(o) not in _NAV_ONLY]
                                 _LOG.debug(
                                     "[%s] Select '%s' options loaded: %s",
                                     self.log_id,
@@ -338,9 +315,7 @@ class YamahaAVR(StatelessHTTPDevice):
                                     select_cfg.options,
                                 )
                 except (StopIteration, KeyError) as err:
-                    _LOG.warning(
-                        "[%s] Failed to extract features: %s", self.log_id, err
-                    )
+                    _LOG.warning("[%s] Failed to extract features: %s", self.log_id, err)
 
             except Exception as err:  # pylint: disable=broad-exception-caught
                 _LOG.error("[%s] Error retrieving status: %s", self.log_id, err)
@@ -375,9 +350,7 @@ class YamahaAVR(StatelessHTTPDevice):
 
     # ── Command dispatch ──────────────────────────────────────────────────────
 
-    async def send_command(
-        self, command: str, group: str, *args: Any, **kwargs: Any
-    ) -> str:
+    async def send_command(self, command: str, group: str, *args: Any, **kwargs: Any) -> str:
         """Send a command to the AVR."""
         res: str = ""
         try:
@@ -406,22 +379,14 @@ class YamahaAVR(StatelessHTTPDevice):
                                 code = kwargs.get("code", "")
                                 res = await avr.request(System.send_ir_code(code))
                             case "setHdmiOut1":
-                                res = await avr.request(
-                                    System.set_hdmi_out_1(kwargs["enabled"])
-                                )
+                                res = await avr.request(System.set_hdmi_out_1(kwargs["enabled"]))
                             case "setHdmiOut2":
-                                res = await avr.request(
-                                    System.set_hdmi_out_2(kwargs["enabled"])
-                                )
+                                res = await avr.request(System.set_hdmi_out_2(kwargs["enabled"]))
                             case "setSpeakerPattern":
                                 pattern = kwargs.get("pattern")
                                 if pattern is None:
-                                    raise ValueError(
-                                        "Missing required parameter 'pattern'"
-                                    )
-                                res = await avr.request(
-                                    System.set_speaker_pattern(int(pattern))
-                                )
+                                    raise ValueError("Missing required parameter 'pattern'")
+                                res = await avr.request(System.set_speaker_pattern(int(pattern)))
 
                     case "zone":
                         zone = kwargs.get("zone")
@@ -440,9 +405,7 @@ class YamahaAVR(StatelessHTTPDevice):
                                     case "standby":
                                         self._state = media_player.States.STANDBY
                                 await asyncio.sleep(0.1)
-                                status_res = await avr.request(
-                                    Zone.get_status(self.zone)
-                                )
+                                status_res = await avr.request(Zone.get_status(self.zone))
                                 status = await status_res.json()
                                 self._update_sensors_from_status(status)
                                 self.push_update()
@@ -451,9 +414,7 @@ class YamahaAVR(StatelessHTTPDevice):
                                 sleep = int(kwargs["sleep"])
                                 res = await avr.request(Zone.set_sleep(zone, sleep))
                                 await asyncio.sleep(0.1)
-                                status_res = await avr.request(
-                                    Zone.get_status(self.zone)
-                                )
+                                status_res = await avr.request(Zone.get_status(self.zone))
                                 status = await status_res.json()
                                 self._update_sensors_from_status(status)
                                 self.push_update()
@@ -463,18 +424,12 @@ class YamahaAVR(StatelessHTTPDevice):
                                 if volume_cmd in ("up", "down"):
                                     step = float(self.device_config.volume_step)
                                     step = 1 if step < 1 else step * 2
-                                    res = await avr.request(
-                                        Zone.set_volume(zone, volume_cmd, int(step))
-                                    )
+                                    res = await avr.request(Zone.set_volume(zone, volume_cmd, int(step)))
                                 else:
                                     volume = self._calculate_volume(kwargs)
-                                    res = await avr.request(
-                                        Zone.set_volume(zone, volume, 1)
-                                    )
+                                    res = await avr.request(Zone.set_volume(zone, volume, 1))
                                 await asyncio.sleep(0.1)
-                                status_res = await avr.request(
-                                    Zone.get_status(self.zone)
-                                )
+                                status_res = await avr.request(Zone.get_status(self.zone))
                                 status = await status_res.json()
                                 self._actual_volume = status.get("actual_volume", {})
                                 self._volume_level = status.get("volume", 0)
@@ -484,26 +439,20 @@ class YamahaAVR(StatelessHTTPDevice):
                             case "setMute":
                                 mute = kwargs["mute"]
                                 if mute == "toggle":
-                                    current_status = await avr.request(
-                                        Zone.get_status(zone)
-                                    )
+                                    current_status = await avr.request(Zone.get_status(zone))
                                     current_status = await current_status.json()
                                     mute = not current_status["mute"]
                                 res = await avr.request(Zone.set_mute(zone, mute))
                                 self._muted = mute
                                 await asyncio.sleep(0.1)
-                                status_res = await avr.request(
-                                    Zone.get_status(self.zone)
-                                )
+                                status_res = await avr.request(Zone.get_status(self.zone))
                                 status = await status_res.json()
                                 self._update_sensors_from_status(status)
                                 self.push_update()
 
                             case "controlCursor":
                                 cursor = kwargs["cursor"]
-                                res = await avr.request(
-                                    Zone.control_cursor(zone, cursor)
-                                )
+                                res = await avr.request(Zone.control_cursor(zone, cursor))
 
                             case "controlMenu":
                                 menu = kwargs["menu"]
@@ -511,31 +460,21 @@ class YamahaAVR(StatelessHTTPDevice):
 
                             case "setInput":
                                 input_source = kwargs["input_source"].lower()
-                                res = await avr.request(
-                                    Zone.set_input(zone, input_source, mode=None)
-                                )
+                                res = await avr.request(Zone.set_input(zone, input_source, mode=None))
                                 await asyncio.sleep(0.1)
-                                status_res = await avr.request(
-                                    Zone.get_status(self.zone)
-                                )
+                                status_res = await avr.request(Zone.get_status(self.zone))
                                 status = await status_res.json()
                                 source_text = status.get("input_text", input_source)
-                                self._source = (
-                                    source_text if source_text else input_source
-                                )
+                                self._source = source_text if source_text else input_source
                                 self._update_sensors_from_status(status)
                                 self.push_update()
 
                             case "setSoundMode":
                                 sound_mode = kwargs["sound_mode"].lower()
-                                res = await avr.request(
-                                    Zone.set_sound_program(zone, sound_mode)
-                                )
+                                res = await avr.request(Zone.set_sound_program(zone, sound_mode))
                                 self._sound_mode = sound_mode
                                 await asyncio.sleep(0.1)
-                                status_res = await avr.request(
-                                    Zone.get_status(self.zone)
-                                )
+                                status_res = await avr.request(Zone.get_status(self.zone))
                                 status = await status_res.json()
                                 self._update_sensors_from_status(status)
                                 self.push_update()
@@ -544,48 +483,34 @@ class YamahaAVR(StatelessHTTPDevice):
                                 res = await avr.request(Zone.set_direct(zone, "True"))
                                 self._sound_mode = "Direct"
                                 await asyncio.sleep(0.1)
-                                status_res = await avr.request(
-                                    Zone.get_status(self.zone)
-                                )
+                                status_res = await avr.request(Zone.get_status(self.zone))
                                 status = await status_res.json()
                                 self._update_sensors_from_status(status)
                                 self.push_update()
 
                             case "setPureDirect":
-                                res = await avr.request(
-                                    Zone.set_pure_direct(zone, "True")
-                                )
+                                res = await avr.request(Zone.set_pure_direct(zone, "True"))
                                 self._sound_mode = "Pure Direct"
                                 await asyncio.sleep(0.1)
-                                status_res = await avr.request(
-                                    Zone.get_status(self.zone)
-                                )
+                                status_res = await avr.request(Zone.get_status(self.zone))
                                 status = await status_res.json()
                                 self._update_sensors_from_status(status)
                                 self.push_update()
 
                             case "setClearVoice":
-                                res = await avr.request(
-                                    Zone.set_clear_voice(zone, "True")
-                                )
+                                res = await avr.request(Zone.set_clear_voice(zone, "True"))
                                 self._sound_mode = "Clear Voice"
                                 await asyncio.sleep(0.1)
-                                status_res = await avr.request(
-                                    Zone.get_status(self.zone)
-                                )
+                                status_res = await avr.request(Zone.get_status(self.zone))
                                 status = await status_res.json()
                                 self._update_sensors_from_status(status)
                                 self.push_update()
 
                             case "setSurroundAI":
                                 enabled = kwargs["enabled"]
-                                res = await avr.request(
-                                    Zone.set_surround_ai(zone, enable=enabled)
-                                )
+                                res = await avr.request(Zone.set_surround_ai(zone, enable=enabled))
                                 await asyncio.sleep(0.1)
-                                status_res = await avr.request(
-                                    Zone.get_status(self.zone)
-                                )
+                                status_res = await avr.request(Zone.get_status(self.zone))
                                 status = await status_res.json()
                                 self._update_sensors_from_status(status)
                                 self.push_update()
@@ -596,35 +521,24 @@ class YamahaAVR(StatelessHTTPDevice):
                                 select_cfg = self.selects.get(select_id)
                                 if select_cfg is None:
                                     raise ValueError(f"Unknown select: {select_id}")
-                                if (
-                                    select_cfg.options
-                                    and option not in select_cfg.options
-                                ):
+                                if select_cfg.options and option not in select_cfg.options:
                                     raise ValueError(
                                         f"Option '{option}' not valid for select '{select_id}'. "
                                         f"Valid options: {select_cfg.options}"
                                     )
                                 # Dispatch to the appropriate pyamaha Zone method.
                                 if not select_cfg.zone_command:
-                                    raise ValueError(
-                                        f"Select '{select_id}' has no zone_command configured"
-                                    )
-                                zone_method = getattr(
-                                    Zone, select_cfg.zone_command, None
-                                )
+                                    raise ValueError(f"Select '{select_id}' has no zone_command configured")
+                                zone_method = getattr(Zone, select_cfg.zone_command, None)
                                 if zone_method is None:
-                                    raise ValueError(
-                                        f"pyamaha Zone has no method '{select_cfg.zone_command}'"
-                                    )
+                                    raise ValueError(f"pyamaha Zone has no method '{select_cfg.zone_command}'")
                                 res = await avr.request(zone_method(zone, option))
                                 # Update the single source of truth (SensorConfig.value)
                                 sensor_cfg = self.sensors.get(select_id)
                                 if sensor_cfg:
                                     sensor_cfg.value = option
                                 await asyncio.sleep(0.1)
-                                status_res = await avr.request(
-                                    Zone.get_status(self.zone)
-                                )
+                                status_res = await avr.request(Zone.get_status(self.zone))
                                 status = await status_res.json()
                                 self._update_sensors_from_status(status)
                                 self.push_update()
@@ -640,20 +554,12 @@ class YamahaAVR(StatelessHTTPDevice):
                                 band = kwargs.get("band")
                                 num = kwargs.get("num")
                                 if band is None or num is None:
-                                    raise ValueError(
-                                        "Missing required parameters 'band' and 'num'"
-                                    )
-                                res = await avr.request(
-                                    Tuner.recall_preset(
-                                        zone=zone, band=band, num=int(num)
-                                    )
-                                )
+                                    raise ValueError("Missing required parameters 'band' and 'num'")
+                                res = await avr.request(Tuner.recall_preset(zone=zone, band=band, num=int(num)))
                             case "switchPreset":
                                 direction = kwargs.get("direction")
                                 if direction is None:
-                                    raise ValueError(
-                                        "Missing required parameter 'direction'"
-                                    )
+                                    raise ValueError("Missing required parameter 'direction'")
                                 res = await avr.request(Tuner.switch_preset(direction))
 
                     case "netusb":
@@ -662,24 +568,16 @@ class YamahaAVR(StatelessHTTPDevice):
                             case "recallPreset":
                                 num = kwargs.get("num")
                                 if num is None:
-                                    raise ValueError(
-                                        "Missing required parameters 'band' and 'num'"
-                                    )
-                                res = await avr.request(
-                                    NetUSB.recall_preset(zone=zone, num=int(num))
-                                )
+                                    raise ValueError("Missing required parameters 'band' and 'num'")
+                                res = await avr.request(NetUSB.recall_preset(zone=zone, num=int(num)))
 
             return res
 
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
-            _LOG.error(
-                "[%s] Network error sending command %s: %s", self.log_id, command, err
-            )
+            _LOG.error("[%s] Network error sending command %s: %s", self.log_id, command, err)
             raise
         except ValueError as err:
-            _LOG.error(
-                "[%s] Invalid parameter for command %s: %s", self.log_id, command, err
-            )
+            _LOG.error("[%s] Invalid parameter for command %s: %s", self.log_id, command, err)
             raise
         except Exception as err:  # pylint: disable=broad-exception-caught
             _LOG.error(
@@ -709,9 +607,7 @@ class YamahaAVR(StatelessHTTPDevice):
                     self.max_volume,
                 )
             except (ValueError, TypeError):
-                _LOG.warning(
-                    "[%s] Invalid volume_level value: %s", self.log_id, volume_level
-                )
+                _LOG.warning("[%s] Invalid volume_level value: %s", self.log_id, volume_level)
                 volume = 0
 
         return int(volume)
@@ -725,19 +621,11 @@ class YamahaAVR(StatelessHTTPDevice):
             return SensorAttributes()
 
         value = sensor_config.value
-        sensor_state = (
-            SensorStates.ON
-            if self._state == media_player.States.ON
-            else SensorStates.UNAVAILABLE
-        )
+        sensor_state = SensorStates.ON if self._state == media_player.States.ON else SensorStates.UNAVAILABLE
 
         return SensorAttributes(
             STATE=sensor_state,
-            VALUE=(
-                value
-                if self._state == media_player.States.ON and value is not None
-                else sensor_config.default
-            ),
+            VALUE=(value if self._state == media_player.States.ON and value is not None else sensor_config.default),
             UNIT=sensor_config.unit,
         )
 

@@ -9,10 +9,11 @@ import logging
 from typing import Any
 
 import aiohttp
-from const import YamahaConfig
 from pyamaha import AsyncDevice, System, Zone
 from ucapi import IntegrationSetupError, RequestUserInput, SetupError
 from ucapi_framework import BaseSetupFlow
+
+from const import YamahaConfig
 
 _LOG = logging.getLogger(__name__)
 
@@ -41,9 +42,7 @@ class YamahaSetupFlow(BaseSetupFlow[YamahaConfig]):
                     "field": {
                         "label": {
                             "value": {
-                                "en": (
-                                    "Please supply the following settings for your Yamaha AVR."
-                                ),
+                                "en": ("Please supply the following settings for your Yamaha AVR."),
                             }
                         }
                     },
@@ -148,9 +147,7 @@ class YamahaSetupFlow(BaseSetupFlow[YamahaConfig]):
             },
         ]
 
-    async def query_device(
-        self, input_values: dict[str, Any]
-    ) -> YamahaConfig | SetupError | RequestUserInput:
+    async def query_device(self, input_values: dict[str, Any]) -> YamahaConfig | SetupError | RequestUserInput:
         """
         Helper method to create device configuration from IP address.
 
@@ -167,9 +164,7 @@ class YamahaSetupFlow(BaseSetupFlow[YamahaConfig]):
         _LOG.debug("Connecting to Yamaha AVR at %s", address)
 
         try:
-            async with aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=2)
-            ) as client:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=2)) as client:
                 dev = AsyncDevice(client, address)
                 res = await dev.request(System.get_device_info())
                 data = await res.json()
@@ -178,20 +173,12 @@ class YamahaSetupFlow(BaseSetupFlow[YamahaConfig]):
                 res = await dev.request(Zone.get_status("main"))
                 status = await res.json()
 
-            input_list = next(
-                (
-                    zone.get("input_list", [])
-                    for zone in features["zone"]
-                    if zone["id"] == "main"
-                ),
+            input_list: list[str] = next(
+                (zone.get("input_list", []) for zone in features["zone"] if zone["id"] == "main"),
                 [],
             )
-            sound_modes = next(
-                (
-                    zone.get("sound_mode_list", [])
-                    for zone in features["zone"]
-                    if zone["id"] == "main"
-                ),
+            sound_modes: list[str] = next(
+                (zone.get("sound_mode_list", []) for zone in features["zone"] if zone["id"] == "main"),
                 [],
             )
 
@@ -224,9 +211,7 @@ class YamahaSetupFlow(BaseSetupFlow[YamahaConfig]):
             if not device_id:
                 device_id = data.get("model_name", None)
             if not device_id:
-                _LOG.error(
-                    "Could not determine device identifier from response: %s", data
-                )
+                _LOG.error("Could not determine device identifier from response: %s", data)
                 return SetupError(IntegrationSetupError.OTHER)
 
             # if we are adding a new device: make sure it's not already configured

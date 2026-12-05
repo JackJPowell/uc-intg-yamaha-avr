@@ -7,12 +7,13 @@ Sensor entity functions for the Yamaha AVR integration.
 import logging
 from typing import Any
 
-from const import YamahaConfig, SensorConfig
-from avr import YamahaAVR
 from ucapi import EntityTypes
 from ucapi.sensor import Attributes, DeviceClasses, States
 from ucapi_framework import create_entity_id
 from ucapi_framework.entities import SensorEntity
+
+from avr import YamahaAVR
+from const import SensorConfig, YamahaConfig
 
 _LOG = logging.getLogger(__name__)
 
@@ -30,9 +31,7 @@ class YamahaSensor(SensorEntity):
         self._device = device
         self._sensor_id = sensor_config.identifier
 
-        entity_id = create_entity_id(
-            EntityTypes.SENSOR, config_device.identifier, sensor_config.identifier
-        )
+        entity_id = create_entity_id(EntityTypes.SENSOR, config_device.identifier, sensor_config.identifier)
 
         attributes: dict[str, Any] = {
             Attributes.STATE: States.UNKNOWN,
@@ -60,8 +59,6 @@ class YamahaSensor(SensorEntity):
             self.set_unavailable()
             return
 
-        attrs = self._device.get_sensor_attributes(
-            self._device.identifier, self._sensor_id
-        )
+        attrs = self._device.get_sensor_attributes(self._device.identifier, self._sensor_id)
         if attrs is not None:
             self.update(attrs)
