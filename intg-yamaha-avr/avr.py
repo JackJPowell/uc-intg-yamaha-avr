@@ -18,6 +18,7 @@ from ucapi.select import States as SelectStates
 from ucapi.sensor import States as SensorStates
 from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, StatelessHTTPDevice
 from ucapi_framework.helpers import (
+    MediaPlayerAttributes,
     RemoteAttributes,
     SelectAttributes,
     SensorAttributes,
@@ -154,30 +155,20 @@ class YamahaAVR(StatelessHTTPDevice):
         span = self.max_volume - self._min_volume_level
         if span <= 0:
             return 0
-        percentage = int(((self._volume_level - self._min_volume_level) / span) * 100)
+        percentage = (self._volume_level - self._min_volume_level) * 100 // span
         return max(0, min(100, percentage))
 
-    def get_display_volume(self) -> float:
-        """Return volume in the format specified by user's volume_mode config."""
-        # MusicCast speakers omit actual_volume, so there is no dB value to convert.
-        # Report the same normalized scale used by the slider commands instead.
-        if self._actual_volume.get("value") is None:
+    def get_display_volume(self) -> int:
+        """Return normalized absolute volume or the receiver's relative dB level."""
+        # MusicCast speakers omit actual_volume and cannot report relative dB.
+        # Absolute feedback must use the same range as percentage slider commands.
+        if self._actual_volume.get("value") is None or self._device_config.volume_mode == "absolute":
             return self.volume_percent
 
-        user_mode = self._device_config.volume_mode
-        actual_mode = self._actual_volume.get("mode", "db")
-        actual_value = self._actual_volume.get("value", 0.0)
-
-        if user_mode == "absolute":
-            if actual_mode == "numeric":
-                return int(actual_value)
-            else:
-                return int(actual_value + 80.5)
-        else:
-            if actual_mode == "db":
-                return float(actual_value)
-            else:
-                return float(actual_value) - 80.5
+        actual_value = self._actual_volume["value"]
+        if self._actual_volume.get("mode", "db") == "db":
+            return int(actual_value)
+        return int(actual_value - 80.5)
 
     @property
     def volume_mode(self) -> str:
@@ -205,23 +196,19 @@ class YamahaAVR(StatelessHTTPDevice):
     # Each entity type reads from the shared device state.
     # Accessors construct the appropriate dataclass on the fly.
 
-    def get_media_player_attributes(self, device_id: str) -> dict[str, Any] | None:
-        """Return media state, retaining fractional dB values in a numeric mapping.
-
-        The framework's MediaPlayerAttributes helper restricts VOLUME to int.
-        A mapping lets ucapi carry the receiver's half-dB values unchanged.
-        """
+    def get_media_player_attributes(self, device_id: str) -> MediaPlayerAttributes | None:
+        """Return current MediaPlayer attributes for the given device."""
         if device_id != self.identifier:
             return None
-        return {
-            media_player.Attributes.STATE: self._state,
-            media_player.Attributes.SOURCE: self._source,
-            media_player.Attributes.SOURCE_LIST: self._source_list,
-            media_player.Attributes.MUTED: self._muted,
-            media_player.Attributes.SOUND_MODE: self._sound_mode,
-            media_player.Attributes.SOUND_MODE_LIST: self._sound_mode_list,
-            media_player.Attributes.VOLUME: self.get_display_volume(),
-        }
+        return MediaPlayerAttributes(
+            STATE=self._state,
+            SOURCE=self._source,
+            SOURCE_LIST=self._source_list,
+            MUTED=self._muted,
+            SOUND_MODE=self._sound_mode,
+            SOUND_MODE_LIST=self._sound_mode_list,
+            VOLUME=self.get_display_volume(),
+        )
 
     def get_remote_attributes(self, device_id: str) -> RemoteAttributes | None:
         """Return current Remote attributes for the given device.

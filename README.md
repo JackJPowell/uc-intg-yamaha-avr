@@ -37,17 +37,11 @@ This fallback applies regardless of the configured volume mode because those
 speakers do not provide an actual dB value. Receivers that provide `actual_volume`
 retain the selected display mode.
 
-For receivers, **Relative** volume mode reports the AVR's dB value, including
-half-dB values, from entity creation through volume-key and slider readback.
-Slider commands are interpreted as 0–100 positions in either display mode and
-mapped to the receiver's raw minimum, maximum, and step. **Absolute** retains the
-existing numeric display conversion.
-
-Relative-mode slider display is experimental: the Remote receives dB feedback
-while slider commands use percentages, following the HTP-1 integration approach.
-To verify it, select Relative and compare the volume-key display with the AVR,
-then check slider movement and the position after receiver feedback arrives.
-If the slider position is incorrect, use Absolute while compatibility is assessed.
+For receivers, select **Absolute** to use the R3 volume slider. Absolute volume
+reports a 0–100 percentage using the same receiver range as slider commands.
+**Relative** retains the receiver's dB display for volume keys, but negative
+values are incompatible with the R3 touch slider. Slider commands use the
+receiver's reported minimum, maximum, and step.
 
 ### Audio adjustments and sensors
 

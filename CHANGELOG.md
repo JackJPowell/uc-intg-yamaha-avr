@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## 1.3.2
+
+### Fixed
+- Roll back the relative-volume slider experiment and restore setup guidance to select Absolute for the R3 slider; retain the MusicCast volume fix.
+- Normalize Absolute receiver feedback to the same 0–100 range used by slider commands, and avoid floating-point truncation errors in percentage feedback.
+
 ## v1.3.1
 
 ### Added

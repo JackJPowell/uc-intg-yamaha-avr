@@ -69,7 +69,10 @@ class YamahaSetupFlow(BaseSetupFlow[YamahaConfig]):
                     "field": {
                         "label": {
                             "value": {
-                                "en": ("Select the volume display mode that matches your preference on the receiver."),
+                                "en": (
+                                    "To use R3 slider for volume, you must select Absolute. "
+                                    "Otherwise, choose the option that matches your receiver."
+                                ),
                             }
                         }
                     },
@@ -118,7 +121,10 @@ class YamahaSetupFlow(BaseSetupFlow[YamahaConfig]):
                 "field": {
                     "label": {
                         "value": {
-                            "en": ("Select the volume display mode that matches your preference on the receiver."),
+                            "en": (
+                                "To use R3 slider for volume, you must select Absolute. "
+                                "Otherwise, choose the option that matches your receiver."
+                            ),
                         }
                     }
                 },
