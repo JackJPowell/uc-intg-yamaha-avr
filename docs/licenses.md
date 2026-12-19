@@ -7,7 +7,7 @@ custom script.
 Install the locked runtime environment, then gather licenses with an isolated tool:
 
 ```shell
-UV_PROJECT_ENVIRONMENT=/tmp/yamaha-licenses uv sync --locked --no-dev
+UV_PROJECT_ENVIRONMENT=/tmp/yamaha-licenses uv sync --no-dev
 uv tool run --from pip-licenses pip-licenses --python /tmp/yamaha-licenses/bin/python \
   --with-description --with-urls \
   --with-license-file --no-license-path \

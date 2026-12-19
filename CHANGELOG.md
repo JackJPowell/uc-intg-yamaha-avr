@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## v1.4.0
+
+### Fixed
+- Prevent duplicate receiver initialization when multiple connection requests arrive at once.
+- Load receiver state before announcing a successful connection so controls reflect the receiver's current settings.
+
 ## 1.3.2
 
 ### Fixed

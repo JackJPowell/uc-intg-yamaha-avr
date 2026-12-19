@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from ucapi import StatusCodes, media_player, number, sensor
-from ucapi_framework import BaseIntegrationDriver
+from ucapi_framework import BaseIntegrationDriver, DeviceEvents
 
 from avr import YamahaAVR
 from const import SENSORS, YamahaConfig
@@ -381,13 +381,75 @@ def test_reconnect_reuses_number_definitions_while_state_keeps_updating(device):
     first_status = {"response_code": 0, "power": "on", "tone_control": {"bass": 1, "treble": 0}}
     second_status = {"response_code": 0, "power": "on", "tone_control": {"bass": 2, "treble": 0}}
     with (
-        patch("avr.StatelessHTTPDevice.connect", new=AsyncMock(return_value=True)),
         patch.object(device, "_register_numbers", wraps=device._register_numbers) as register,
-        receiver_responses(device, first_status, features(), second_status, features(-10, 10, 1)),
+        receiver_responses(
+            device, first_status, first_status, features(), second_status, second_status, features(-10, 10, 1)
+        ),
     ):
-        assert asyncio.run(device.connect())
-        assert asyncio.run(device.connect())
+        assert device._loop.run_until_complete(device.connect())
+        device._loop.run_until_complete(device.disconnect())
+        assert device._loop.run_until_complete(device.connect())
         register.assert_called_once()
     assert device.numbers["bass"].minimum == -6
     assert device.numbers["bass"].step == 0.5
     assert device.sensors["bass"].value == 2
+
+
+def test_concurrent_connections_share_the_complete_state_refresh(device):
+    async def exercise():
+        refreshing = asyncio.Event()
+        release = asyncio.Event()
+
+        async def refresh():
+            refreshing.set()
+            await release.wait()
+
+        with receiver_responses(device, {"response_code": 0}) as client:
+            with patch.object(device, "_update_attributes", new=AsyncMock(side_effect=refresh)) as update:
+                first = asyncio.create_task(device.connect())
+                await asyncio.wait_for(refreshing.wait(), timeout=1)
+                second = asyncio.create_task(device.connect())
+                await asyncio.sleep(0)
+                release.set()
+                assert await asyncio.gather(first, second) == [True, True]
+                assert client.request.await_count == 1
+                update.assert_awaited_once()
+
+    device._loop.run_until_complete(exercise())
+
+
+def test_disconnect_cancels_initial_state_refresh_before_connected(device):
+    async def exercise():
+        refreshing = asyncio.Event()
+        cancelled = asyncio.Event()
+        connected = MagicMock()
+        device.events.on(DeviceEvents.CONNECTED, connected)
+
+        async def refresh():
+            refreshing.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+
+        with receiver_responses(device, {"response_code": 0}):
+            with patch.object(device, "_update_attributes", new=AsyncMock(side_effect=refresh)):
+                connection = asyncio.create_task(device.connect())
+                await asyncio.wait_for(refreshing.wait(), timeout=1)
+                await device.disconnect()
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(connection, timeout=1)
+                assert cancelled.is_set()
+                assert not device.is_connected
+                connected.assert_not_called()
+
+    device._loop.run_until_complete(exercise())
+
+
+def test_connected_event_observes_initialized_receiver_state(device):
+    connected_states = []
+    device.events.on(DeviceEvents.CONNECTED, lambda _: connected_states.append(device.source))
+    status = {"response_code": 0, "power": "on", "input": "hdmi1"}
+    with receiver_responses(device, status, status, features()):
+        assert device._loop.run_until_complete(device.connect())
+    assert connected_states == ["hdmi1"]

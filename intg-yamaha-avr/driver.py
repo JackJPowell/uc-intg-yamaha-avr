@@ -7,8 +7,6 @@ This module implements a Remote Two integration driver for Yamaha AVR devices.
 """
 
 import asyncio
-import logging
-import os
 
 from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, get_config_path
 
@@ -24,14 +22,8 @@ from setup import YamahaSetupFlow
 
 async def main() -> None:
     """Start the Remote Two integration driver."""
-    logging.basicConfig()
-
-    level = os.getenv("UC_LOG_LEVEL", "DEBUG").upper()
-    logging.getLogger("avr").setLevel(level)
-    logging.getLogger("driver").setLevel(level)
-    logging.getLogger("discover").setLevel(level)
-    logging.getLogger("sensor").setLevel(level)
-    logging.getLogger("setup").setLevel(level)
+    # The framework discovers module loggers and honors UC_LOG_LEVEL.
+    BaseIntegrationDriver.configure_logging()
 
     driver: BaseIntegrationDriver[YamahaAVR, YamahaConfig] = BaseIntegrationDriver(
         device_class=YamahaAVR,
@@ -51,18 +43,21 @@ async def main() -> None:
         config_class=YamahaConfig,
     )
 
-    await driver.register_all_device_instances()
+    try:
+        await driver.register_all_device_instances()
 
-    discovery = YamahaReceiverDiscovery(
-        timeout=2,
-        search_target="urn:schemas-upnp-org:device:MediaRenderer:1",
-        device_filter=YamahaReceiverDiscovery.is_yamaha_device,
-    )
+        discovery = YamahaReceiverDiscovery(
+            timeout=2,
+            search_target="urn:schemas-upnp-org:device:MediaRenderer:1",
+            device_filter=YamahaReceiverDiscovery.is_yamaha_device,
+        )
 
-    setup_handler = YamahaSetupFlow.create_handler(driver, discovery=discovery)
-    await driver.api.init("driver.json", setup_handler)
+        setup_handler = YamahaSetupFlow.create_handler(driver, discovery=discovery)
+        await driver.api.init("driver.json", setup_handler)
 
-    await asyncio.Future()
+        await driver.run()
+    finally:
+        await driver.shutdown()
 
 
 if __name__ == "__main__":
