@@ -18,7 +18,7 @@ from ucapi.select import States as SelectStates
 from ucapi.sensor import States as SensorStates
 from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, StatelessHTTPDevice
 from ucapi_framework.helpers import (
-    RemoteAttributes,
+    MediaPlayerAttributes,
     SelectAttributes,
     SensorAttributes,
 )
@@ -154,30 +154,20 @@ class YamahaAVR(StatelessHTTPDevice):
         span = self.max_volume - self._min_volume_level
         if span <= 0:
             return 0
-        percentage = int(((self._volume_level - self._min_volume_level) / span) * 100)
+        percentage = (self._volume_level - self._min_volume_level) * 100 // span
         return max(0, min(100, percentage))
 
-    def get_display_volume(self) -> float:
-        """Return volume in the format specified by user's volume_mode config."""
-        # MusicCast speakers omit actual_volume, so there is no dB value to convert.
-        # Report the same normalized scale used by the slider commands instead.
-        if self._actual_volume.get("value") is None:
+    def get_display_volume(self) -> int:
+        """Return normalized absolute volume or the receiver's relative dB level."""
+        # MusicCast speakers omit actual_volume and cannot report relative dB.
+        # Absolute feedback must use the same range as percentage slider commands.
+        if self._actual_volume.get("value") is None or self._device_config.volume_mode == "absolute":
             return self.volume_percent
 
-        user_mode = self._device_config.volume_mode
-        actual_mode = self._actual_volume.get("mode", "db")
-        actual_value = self._actual_volume.get("value", 0.0)
-
-        if user_mode == "absolute":
-            if actual_mode == "numeric":
-                return int(actual_value)
-            else:
-                return int(actual_value + 80.5)
-        else:
-            if actual_mode == "db":
-                return float(actual_value)
-            else:
-                return float(actual_value) - 80.5
+        actual_value = self._actual_volume["value"]
+        if self._actual_volume.get("mode", "db") == "db":
+            return int(actual_value)
+        return int(actual_value - 80.5)
 
     @property
     def volume_mode(self) -> str:
@@ -205,33 +195,19 @@ class YamahaAVR(StatelessHTTPDevice):
     # Each entity type reads from the shared device state.
     # Accessors construct the appropriate dataclass on the fly.
 
-    def get_media_player_attributes(self, device_id: str) -> dict[str, Any] | None:
-        """Return media state, retaining fractional dB values in a numeric mapping.
-
-        The framework's MediaPlayerAttributes helper restricts VOLUME to int.
-        A mapping lets ucapi carry the receiver's half-dB values unchanged.
-        """
+    def get_media_player_attributes(self, device_id: str) -> MediaPlayerAttributes | None:
+        """Return current MediaPlayer attributes for the given device."""
         if device_id != self.identifier:
             return None
-        return {
-            media_player.Attributes.STATE: self._state,
-            media_player.Attributes.SOURCE: self._source,
-            media_player.Attributes.SOURCE_LIST: self._source_list,
-            media_player.Attributes.MUTED: self._muted,
-            media_player.Attributes.SOUND_MODE: self._sound_mode,
-            media_player.Attributes.SOUND_MODE_LIST: self._sound_mode_list,
-            media_player.Attributes.VOLUME: self.get_display_volume(),
-        }
-
-    def get_remote_attributes(self, device_id: str) -> RemoteAttributes | None:
-        """Return current Remote attributes for the given device.
-
-        Note: the Remote entity maps device.state to remote.States itself via
-        map_entity_states(), so this accessor does not need to carry a state.
-        """
-        if device_id != self.identifier:
-            return None
-        return RemoteAttributes(STATE=None)
+        return MediaPlayerAttributes(
+            STATE=self._state,
+            SOURCE=self._source,
+            SOURCE_LIST=self._source_list,
+            MUTED=self._muted,
+            SOUND_MODE=self._sound_mode,
+            SOUND_MODE_LIST=self._sound_mode_list,
+            VOLUME=self.get_display_volume(),
+        )
 
     def get_sensor_attributes(self, device_id: str, sensor_id: str) -> SensorAttributes | None:
         """Return current Sensor attributes for the given sensor on the device."""
@@ -274,7 +250,7 @@ class YamahaAVR(StatelessHTTPDevice):
         return aiohttp.ClientSession(connector=connector)
 
     async def verify_connection(self) -> None:
-        """Verify the device connection."""
+        """Verify reachability and initialize state within the framework's connection attempt."""
         _LOG.debug(
             "[%s] Verifying connection to Yamaha AVR at IP address: %s",
             self.log_id,
@@ -285,12 +261,7 @@ class YamahaAVR(StatelessHTTPDevice):
             await avr.request(Zone.get_status(self.zone))
             _LOG.debug("[%s] Device connection verified", self.log_id)
 
-    async def connect(self) -> bool:
-        """Establish connection to the AVR."""
-        result = await super().connect()
-        if result:
-            await self._update_attributes()
-        return result
+        await self._update_attributes()
 
     async def _update_attributes(self) -> None:
         _LOG.debug("[%s] Updating attributes", self.log_id)
@@ -469,7 +440,7 @@ class YamahaAVR(StatelessHTTPDevice):
             config = self.numbers.get(identifier)
             if config is None or not self.number_available(identifier):
                 raise ValueError("Numeric control unavailable")
-            value = validate_value(value, config)
+            value = float(validate_value(value, config))
             wire_value = int(value) if value.is_integer() else value
             async with self._session() as session:
                 avr = AsyncDevice(session, self.address)
@@ -478,7 +449,7 @@ class YamahaAVR(StatelessHTTPDevice):
                     status = await self._number_response(avr, Zone.get_status(self.zone))
                     tone = status.get("tone_control", {})
                     other = "treble" if identifier == "bass" else "bass"
-                    other_value = numeric_value(tone.get(other))
+                    other_value = float(numeric_value(tone.get(other)))
                     other_wire_value = int(other_value) if other_value.is_integer() else other_value
                     bass, treble = (
                         (wire_value, other_wire_value) if identifier == "bass" else (other_wire_value, wire_value)
