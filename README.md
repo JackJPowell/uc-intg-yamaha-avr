@@ -118,17 +118,20 @@ preserving the existing `/config` bind mount or volume; do not delete configurat
 ### Setup (For Development)
 
 - Install Python 3.14 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
-- Install the locked runtime and development tools:
+- Install the runtime and development tools:
 
 ```shell
-uv sync --locked
+uv sync
 ```
 
-`pyproject.toml` declares dependencies; `uv.lock` locks them for development, CI,
-and Docker. Python 3.11 remains the declared application minimum; builds use 3.14
-from `.python-version`. Change dependencies with `uv add LIBRARY` or
+`pyproject.toml` declares dependencies and tool settings; `uv.lock` is the preferred
+dependency baseline for development, CI, and Docker. Commands refresh the lockfile
+automatically when the manifest changes. Use `uv lock --upgrade-package PACKAGE`
+for deliberate upgrades; commit manifest and lockfile changes together. Python 3.11
+remains the declared application minimum; builds use 3.14 from `.python-version`.
+Change dependencies with `uv add LIBRARY` or
 `uv add --dev TOOL` and commit both files. Packaging tools live in the separate
-`build` group. Run tools with `uv run --locked`; see [Code Style](docs/code_guidelines.md).
+`build` group. Run tools with `uv run`; see [Code Style](docs/code_guidelines.md).
 
 To develop with automatic reload:
 
@@ -151,7 +154,7 @@ For running a separate integration driver on your network for Remote Two/3, the 
 ### Run
 
 ```shell
-UC_CONFIG_HOME=./ uv run --locked python intg-yamaha-avr/driver.py
+UC_CONFIG_HOME=./ uv run python intg-yamaha-avr/driver.py
 ```
 
 See available [environment variables](https://github.com/unfoldedcircle/integration-python-library#environment-variables)
@@ -170,8 +173,8 @@ We use [SemVer](http://semver.org/) for versioning. For the versions available, 
 ### Releases
 
 The **Build & Release** workflow follows `uc-intg-demo` and delegates to
-[`JackJPowell/uc-intg-build@v1`](https://github.com/JackJPowell/uc-intg-build/tree/v1).
-It runs the configured pytest, Ruff, and mypy checks before packaging and publication.
+[`JackJPowell/uc-intg-build@v1.0.1`](https://github.com/JackJPowell/uc-intg-build/tree/v1.0.1).
+It runs the configured pytest, Ruff, and ty checks before packaging and publication.
 
 Push a `v<version>` tag or run the workflow manually with a version such as `1.2.5`
 (without `v`). For manual publication, the `v<version>` tag must already exist and

@@ -1,6 +1,6 @@
 FROM python:3.14-slim-bookworm
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /uvx /usr/local/bin/
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_PYTHON_DOWNLOADS=never \
@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends npm \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml uv.lock .python-version ./
-RUN uv sync --locked --no-install-project
+RUN uv sync --no-install-project
 RUN /opt/venv/bin/python -c "import ucapi, ucapi_framework, aiohttp, async_timeout, pyee, pyamaha, defusedxml, ssdpy"
 
 COPY . .
