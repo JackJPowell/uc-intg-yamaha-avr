@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## v1.4.1
+
+### Fixed
+- Prevent the receiver from appearing connected when loading its initial status or supported controls fails.
+- Detect receiver and HTTP errors during connection so failed attempts can be retried instead of showing incorrect or missing settings.
+
 ## v1.4.0
 
 ### Fixed

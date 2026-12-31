@@ -258,7 +258,7 @@ class YamahaAVR(StatelessHTTPDevice):
         )
         async with self._session() as session:
             avr = AsyncDevice(session, self.address)
-            await avr.request(Zone.get_status(self.zone))
+            await self._request_json(avr, Zone.get_status(self.zone))
             _LOG.debug("[%s] Device connection verified", self.log_id)
 
         await self._update_attributes()
@@ -268,62 +268,57 @@ class YamahaAVR(StatelessHTTPDevice):
         status: dict = {}
 
         async with self._session() as session:
+            avr = AsyncDevice(session, self.address)
+            status = await self._request_json(avr, Zone.get_status(zone=self.zone))
+            features = await self._request_json(avr, System.get_features())
+
+            # Update shared state from status response
+            power_str = status.get("power", "off").lower()
+            if power_str == "on":
+                self._state = media_player.States.ON
+            elif power_str == "standby":
+                self._state = media_player.States.STANDBY
+            else:
+                self._state = media_player.States.OFF
+
+            self._muted = status.get("mute", False)
+            active_source_text = status.get("input_text", "")
+            if not active_source_text:
+                active_source_text = status.get("input", "")
+            self._source = active_source_text if active_source_text else ""
+            self._sound_mode = status.get("sound_program", None)
+
+            self._update_volume_from_status(status)
+
+            self._features = features
+            self._speaker_pattern_count = self._features.get("system", {}).get("speaker_pattern_count", 0)
+
             try:
-                avr = AsyncDevice(session, self.address)
-                status_res = await avr.request(Zone.get_status(zone=self.zone))
-                status = await status_res.json()
-
-                # Update shared state from status response
-                power_str = status.get("power", "off").lower()
-                if power_str == "on":
-                    self._state = media_player.States.ON
-                elif power_str == "standby":
-                    self._state = media_player.States.STANDBY
-                else:
-                    self._state = media_player.States.OFF
-
-                self._muted = status.get("mute", False)
-                active_source_text = status.get("input_text", "")
-                if not active_source_text:
-                    active_source_text = status.get("input", "")
-                self._source = active_source_text if active_source_text else ""
-                self._sound_mode = status.get("sound_program", None)
-
-                self._update_volume_from_status(status)
-
-                features_res = await avr.request(System.get_features())
-                self._features = await features_res.json()
-                self._speaker_pattern_count = self._features.get("system", {}).get("speaker_pattern_count", 0)
-
-                try:
-                    main_zone = next(zone for zone in self._features["zone"] if zone["id"] == "main")
-                    range_steps = main_zone["range_step"]
-                    self._sound_mode_list = main_zone.get("sound_program_list", [])
-                    volume_range = next(item for item in range_steps if item["id"] == "volume")
-                    self._min_volume_level, self._max_volume_level = volume_range["min"], volume_range["max"]
-                    self._volume_step = max(1, int(volume_range.get("step", 1)))
-                    # Populate select options from the zone features dict.
-                    # Only keys present in the actual features response are used,
-                    # so selects not supported by this receiver get empty options.
-                    # "prev", "next", "toggle" are navigation-only entries that
-                    # cannot be set directly and must be excluded from options.
-                    _NAV_ONLY = {"prev", "next", "toggle"}
-                    for select_cfg in self.selects.values():
-                        if select_cfg.features_zone_key:
-                            opts = main_zone.get(select_cfg.features_zone_key)
-                            if opts:
-                                select_cfg.options = [str(o) for o in opts if str(o) not in _NAV_ONLY]
-                                _LOG.debug(
-                                    "[%s] Select '%s' options loaded: %s",
-                                    self.log_id,
-                                    select_cfg.identifier,
-                                    select_cfg.options,
-                                )
-                except (StopIteration, KeyError) as err:
-                    _LOG.warning("[%s] Failed to extract features: %s", self.log_id, err)
-
-            except Exception as err:  # pylint: disable=broad-exception-caught
-                _LOG.error("[%s] Error retrieving status: %s", self.log_id, err)
+                main_zone = next(zone for zone in self._features["zone"] if zone["id"] == "main")
+                range_steps = main_zone["range_step"]
+                self._sound_mode_list = main_zone.get("sound_program_list", [])
+                volume_range = next(item for item in range_steps if item["id"] == "volume")
+                self._min_volume_level, self._max_volume_level = volume_range["min"], volume_range["max"]
+                self._volume_step = max(1, int(volume_range.get("step", 1)))
+                # Populate select options from the zone features dict.
+                # Only keys present in the actual features response are used,
+                # so selects not supported by this receiver get empty options.
+                # "prev", "next", "toggle" are navigation-only entries that
+                # cannot be set directly and must be excluded from options.
+                _NAV_ONLY = {"prev", "next", "toggle"}
+                for select_cfg in self.selects.values():
+                    if select_cfg.features_zone_key:
+                        opts = main_zone.get(select_cfg.features_zone_key)
+                        if opts:
+                            select_cfg.options = [str(o) for o in opts if str(o) not in _NAV_ONLY]
+                            _LOG.debug(
+                                "[%s] Select '%s' options loaded: %s",
+                                self.log_id,
+                                select_cfg.identifier,
+                                select_cfg.options,
+                            )
+            except (StopIteration, KeyError) as err:
+                _LOG.warning("[%s] Failed to extract features: %s", self.log_id, err)
 
         if not self._source_list:
             _LOG.warning("[%s] No input list configured, using defaults", self.log_id)
@@ -446,7 +441,7 @@ class YamahaAVR(StatelessHTTPDevice):
                 avr = AsyncDevice(session, self.address)
                 if identifier in ("bass", "treble"):
                     # Read both channels immediately before writing: never reset the other channel.
-                    status = await self._number_response(avr, Zone.get_status(self.zone))
+                    status = await self._request_json(avr, Zone.get_status(self.zone))
                     tone = status.get("tone_control", {})
                     other = "treble" if identifier == "bass" else "bass"
                     other_value = float(numeric_value(tone.get(other)))
@@ -460,14 +455,14 @@ class YamahaAVR(StatelessHTTPDevice):
                     uri = urlunsplit(parts._replace(query=urlencode(parse_qsl(parts.query))))
                 else:
                     uri = getattr(Zone, config.control.setter)(self.zone, wire_value)
-                await self._number_response(avr, uri)
-                status = await self._number_response(avr, Zone.get_status(self.zone))
+                await self._request_json(avr, uri)
+                status = await self._request_json(avr, Zone.get_status(self.zone))
             self._update_sensors_from_status(status)
             self.push_update()
 
     @staticmethod
-    async def _number_response(avr: AsyncDevice, uri: str) -> dict[str, Any]:
-        """Reject HTTP and Yamaha API failures instead of reporting a successful change."""
+    async def _request_json(avr: AsyncDevice, uri: str) -> dict[str, Any]:
+        """Require HTTP and Yamaha API success for initialization and numeric writes."""
         response = await avr.request(uri)
         response.raise_for_status()
         payload = await response.json()

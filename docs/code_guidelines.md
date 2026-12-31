@@ -32,10 +32,21 @@ uv run black intg-yamaha-avr --check --line-length 120
 Use `uv add --dev TOOL` for new development tools, then commit both the manifest
 and lockfile. Format only code you intend to change.
 
-With ucapi-framework 1.12.5, keep initial receiver state loading in
+With ucapi-framework 1.14.2, keep initial receiver state loading in
 `verify_connection()` so the framework shares the full connection attempt and
-cancels it on disconnect. Use `driver.run()` after initialization for shutdown
+cancels it on disconnect. This hook must raise on HTTP, Yamaha API, or initial
+status/features request failures: the framework then reports failure instead of
+emitting `CONNECTED`. Validate both responses before applying receiver state.
+Missing optional feature metadata remains supported for MusicCast speakers;
+numeric definitions are discovered when complete metadata becomes available.
+Use `driver.run()` after initialization for shutdown
 cleanup. Entity `sync_state()` overrides remain necessary: the framework default
 does not publish Yamaha state. Request-scoped HTTP sessions close through their
 context managers; a `cleanup_resources()` override is only needed if the integration
 starts owning longer-lived resources.
+
+The integration uses the default driver handlers for connect, disconnect, standby,
+wake, and subscriptions. `StatelessHTTPDevice` maintains logical readiness rather
+than a persistent transport or background health monitor. Each command opens its
+own HTTP session; no listener, poller, or automatic transport recovery worker is
+owned by the integration. Receiver standby is a valid connected power state.
