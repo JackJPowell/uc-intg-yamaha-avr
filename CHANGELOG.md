@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## v1.4.2
+
+### Added
+
+- Updated setup flow
+
 ## v1.4.1
 
 ### Fixed
